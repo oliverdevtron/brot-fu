@@ -1,0 +1,1664 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>BROT-FU – Die Faust des Brotkastens</title>
+<meta name="description" content="Ein Retro-Kampfspiel im Geist der Heimcomputer von 1985: elf Meister, 16 Techniken, 16 Farben, drei Stimmen. Eine einzige HTML-Datei.">
+<!-- BROT-FU · MIT-Lizenz · © 2026 Oliver Wissmann · Quelltext und Doku: https://github.com/oliverdevtron/brot-fu -->
+<!-- Du liest den Quelltext? Gut. Tipp auf dem Titelbild mal "ASTRA". Oder "MAURER". -->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  #platz { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #schirm { display: block; cursor: default; }
+  #pad { display: none; padding: 6px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); justify-content: space-between; align-items: center; background: #b8a98a; border-top: 3px solid #d8ccb0; }
+  .touch #pad { display: flex; }
+  #kreuz { width: 148px; height: 148px; border-radius: 50%; background: radial-gradient(circle, #813338 0 21%, #3a322a 22% 24%, #4d4338 25%); position: relative; touch-action: none; }
+  #kreuz i { position: absolute; font: 700 20px/1 monospace; color: #d8ccb0; font-style: normal; transform: translate(-50%, -50%); pointer-events: none; }
+  #knoepfe { display: grid; grid-template-columns: repeat(2, 72px); gap: 8px; }
+  #knoepfe button { height: 64px; border: 0; border-radius: 12px; font: 700 13px/1 monospace; color: #fff; background: #553800; box-shadow: 0 4px 0 #2d1e00; touch-action: none; }
+  #knoepfe button:active { transform: translateY(3px); box-shadow: 0 1px 0 #2d1e00; }
+  #knoepfe .rot { background: #813338; box-shadow: 0 4px 0 #451a1d; }
+  #knoepfe .grau { background: #6b6250; box-shadow: 0 4px 0 #453f33; height: 38px; }
+  @media (orientation: landscape) { .touch #pad { position: fixed; inset: auto 0 0 0; background: none; border: 0; opacity: .72; pointer-events: none; } .touch #pad > * { pointer-events: auto; } }
+</style>
+</head>
+<body>
+<div id="platz"><canvas id="schirm" aria-label="BROT-FU, ein Retro-Kampfspiel. Steuerung: Pfeiltasten, X schlägt, C tritt.">Dieses Spiel braucht einen Browser mit Canvas. Oder einen Brotkasten.</canvas></div>
+<div id="pad" aria-label="Touch-Steuerung">
+  <div id="kreuz"><i style="left:50%;top:12%">▲</i><i style="left:50%;top:88%">▼</i><i style="left:12%;top:50%">◀</i><i style="left:88%;top:50%">▶</i></div>
+  <div id="knoepfe"><button class="rot" data-k="P">SCHLAG</button><button class="rot" data-k="K">TRITT</button><button data-k="B">BROT</button><button data-k="start">START</button><button class="grau" data-k="pause">PAUSE</button><button class="grau" data-k="esc">ESC</button></div>
+</div>
+<script>
+(() => {
+'use strict';
+// ─── BROT-FU · Grundwerte ────────────────────────────────────────────────────
+// Alle Dateien in src/ werden von tools/build.mjs in EINE Funktion gepackt.
+// Sie teilen sich also einen Namensraum, ganz wie damals: ein Speicher, 64 KB, keine Ausreden.
+
+const VERSION = '1.0';
+const W = 384, H = 272;            // sichtbares PAL-Bild inklusive Rahmen
+const BX = 32, BY = 36;            // Rahmenbreite links / oben
+const IW = 320, IH = 200;          // das eigentliche Bild
+const HZ = 50;                     // PAL. Alles im Spiel rechnet in 1/50 Sekunde.
+const FLOOR = 166;                 // Bodenhöhe im Kampf
+
+// Die 16 Farben. Mehr gibt es nicht, der Bildspeicher kennt nur Farbnummern.
+const PAL = ['#000000', '#ffffff', '#813338', '#75cec8', '#8e3c97', '#56ac4d', '#2e2c9b', '#edf171',
+  '#8e5029', '#553800', '#c46c71', '#4a4a4a', '#7b7b7b', '#a9ff9f', '#706deb', '#b2b2b2'];
+const SCHWARZ = 0, WEISS = 1, ROT = 2, TUERKIS = 3, LILA = 4, GRUEN = 5, BLAU = 6, GELB = 7,
+  ORANGE = 8, BRAUN = 9, HELLROT = 10, DUNKELGRAU = 11, GRAU = 12, HELLGRUEN = 13, HELLBLAU = 14, HELLGRAU = 15;
+// Die nächstdunklere Farbe, für Körperteile im Schatten
+const DUNKLER = [0, 15, 9, 14, 6, 11, 0, 8, 9, 0, 2, 0, 11, 5, 6, 12];
+
+const rnd = (n = 1) => Math.random() * n;
+const irnd = (n) => Math.floor(Math.random() * n);
+const pick = (a) => a[irnd(a.length)];
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const RAD = Math.PI / 180;
+
+// Spielstand, der Szenen überlebt
+const S = {
+  score: 0, hi: 0, lives: 3, stage: 0, loop: 0, nextLife: 0,
+  endlos: false,        // Trainer: unendlich Leben
+  stark: false,         // Trainer: doppelter Schaden
+  geist: false,         // Trainer: Gegner auf Valium
+  geschummelt: false,   // wer schummelt, kommt nicht in die Bestenliste
+  kostuem: null,        // 'tron' | 'maurer'
+  crt: true,
+};
+const LEBEN_BEI = [16384, 64738, 131072, 262144, 524288];
+
+// Datumsabhängige Überraschungen
+const HEUTE = new Date();
+const TAG = { xmas: HEUTE.getMonth() === 11 && HEUTE.getDate() >= 24 && HEUTE.getDate() <= 26,
+  handtuch: HEUTE.getMonth() === 4 && HEUTE.getDate() === 25,
+  nacht: HEUTE.getHours() < 5 };
+
+// localStorage darf fehlen (Privatmodus, file://), das Spiel läuft trotzdem
+const Speicher = {
+  lies(k, d) { try { const v = localStorage.getItem('brotfu.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  schreib(k, v) { try { localStorage.setItem('brotfu.' + k, JSON.stringify(v)); } catch { /* ?DEVICE NOT PRESENT ERROR */ } },
+};
+
+// ─── Zeichensatz ─────────────────────────────────────────────────────────────
+// Eigener 8×8-Zeichensatz. Jede Zeile ein Byte, höchstes Bit links.
+const FONT = {};
+(() => {
+  const roh = `
+A 7CC6C6FEC6C6C6|B FCC6C6FCC6C6FC|C 7CC6C0C0C0C67C|D F8CCC6C6C6CCF8|E FEC0C0F8C0C0FE|F FEC0C0F8C0C0C0
+G 7CC6C0DEC6C67E|H C6C6C6FEC6C6C6|I 7E18181818187E|J 3E060606C6C67C|K C6CCD8F0D8CCC6|L C0C0C0C0C0C0FE
+M C6EEFED6C6C6C6|N C6E6F6DECEC6C6|O 7CC6C6C6C6C67C|P FCC6C6FCC0C0C0|Q 7CC6C6C6D6CC76|R FCC6C6FCD8CCC6
+S 7CC6C07C06C67C|T 7E181818181818|U C6C6C6C6C6C67C|V C6C6C6C66C3810|W C6C6C6D6FEEEC6|X C66C3838386CC6
+Y 6666663C181818|Z FE0C183060C0FE|Ä C6386CC6FEC6C6|Ö C6386CC6C66C38|Ü C600C6C6C6C67C|ß 78CCCCD8CCC6DC
+0 7CC6CED6E6C67C|1 1838181818187E|2 7CC6061C70C0FE|3 7CC6063C06C67C|4 1C3C6CCCFE0C0C|5 FEC0FC0606C67C
+6 7CC0C0FCC6C67C|7 FE060C18303030|8 7CC6C67CC6C67C|9 7CC6C67E06067C
+. 00000000003030|, 0000000000303060|! 18181818001818|? 7CC6061C180018|: 00303000303000|; 0030300030306000
+" 6C6C4800000000|' 18181000000000|( 0C18303030180C|) 30180C0C0C1830|- 0000007E000000|+ 0018187E181800
+* 006C38FE386C00|/ 02060C18306040|= 00007E007E0000|< 0C18306030180C|> 6030180C183060|# 6C6CFE6CFE6C6C
+$ 187ED07C16FC30|% 62660C18306646|& 386C3876DCCC76|§ 3C603C663C063C|@ 7CC6DEDEDEC07E|[ 3C30303030303C
+] 3C0C0C0C0C0C3C|_ 00000000000000FE|♥ 006CFEFE7C3810|← 003060FE603000|→ 00180CFE0C1800|↑ 183C7E18181818
+↓ 181818187E3C18|█ FFFFFFFFFFFFFFFF|╱ 03070E1C3870E0C0|╲ C0E070381C0E0703|© 3C429DA1A19D423C|★ 1010FE7C386C44
+^ 10386C00000000|~ 0076DC00000000|\\ 406030180C0602|· 00000018180000`;
+  for (const eintrag of roh.trim().split(/[\n|]/)) {
+    const hex = eintrag.slice(2).padEnd(16, '0');
+    FONT[eintrag[0]] = Uint8Array.from({ length: 8 }, (_, i) => parseInt(hex.substr(i * 2, 2), 16));
+  }
+})();
+const gross = (s) => String(s).replace(/ß/g, '\u0001').toUpperCase().replace(/\u0001/g, 'ß');
+
+// ─── Grafik ──────────────────────────────────────────────────────────────────
+// Ein Byte pro Pixel, Inhalt: Farbnummer 0–15. Gezeichnet wird ausschließlich hier hinein.
+const fb = new Uint8Array(W * H);
+let ox = 0, oy = 0;                          // Ursprung (für Rahmen und Wackeln)
+let cx0 = 0, cy0 = 0, cx1 = W, cy1 = H;      // Clipping
+let rahmen = HELLBLAU;                       // Rahmenfarbe, Speicherstelle 53280
+
+function bildInnen(sx = 0, sy = 0) { ox = BX + sx; oy = BY + sy; cx0 = BX; cy0 = BY; cx1 = BX + IW; cy1 = BY + IH; }
+function bildVoll() { ox = 0; oy = 0; cx0 = 0; cy0 = 0; cx1 = W; cy1 = H; }
+function cls(c) { fb.fill(c); }
+
+function px(x, y, c) {
+  x = (x + ox) | 0; y = (y + oy) | 0;
+  if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) fb[y * W + x] = c;
+}
+function rect(x, y, w, h, c) {
+  const x0 = Math.max(cx0, Math.round(x + ox)), y0 = Math.max(cy0, Math.round(y + oy));
+  const x1 = Math.min(cx1, Math.round(x + ox + w)), y1 = Math.min(cy1, Math.round(y + oy + h));
+  for (let j = y0; j < y1; j++) if (x1 > x0) fb.fill(c, j * W + x0, j * W + x1);
+}
+function box(x, y, w, h, c) { rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c); rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c); }
+function line(x0, y0, x1, y1, c) {
+  x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let e = dx + dy;
+  for (let n = 0; n < 2000; n++) {
+    px(x0, y0, c);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * e;
+    if (e2 >= dy) { e += dy; x0 += sx; }
+    if (e2 <= dx) { e += dx; y0 += sy; }
+  }
+}
+// Konische Kapsel: der Baustein, aus dem alle Kämpfer bestehen
+function limb(x0, y0, x1, y1, r0, r1, c) {
+  const rm = Math.max(r0, r1), dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1e-6;
+  for (let y = Math.floor(Math.min(y0, y1) - rm); y <= Math.max(y0, y1) + rm; y++) {
+    for (let x = Math.floor(Math.min(x0, x1) - rm); x <= Math.max(x0, x1) + rm; x++) {
+      const t = clamp(((x - x0) * dx + (y - y0) * dy) / l2, 0, 1), r = r0 + (r1 - r0) * t;
+      const ex = x - x0 - dx * t, ey = y - y0 - dy * t;
+      if (ex * ex + ey * ey <= r * r) px(x, y, c);
+    }
+  }
+}
+const disc = (x, y, r, c) => limb(x, y, x, y, r, r, c);
+function ellipse(x, y, rx, ry, c) {
+  for (let j = -Math.ceil(ry); j <= ry; j++) for (let i = -Math.ceil(rx); i <= rx; i++)
+    if ((i * i) / (rx * rx) + (j * j) / (ry * ry) <= 1) px(x + i, y + j, c);
+}
+function poly(p, c) {
+  let a = 1e9, b = -1e9;
+  for (const q of p) { a = Math.min(a, q[1]); b = Math.max(b, q[1]); }
+  for (let y = Math.ceil(a); y <= b; y++) {
+    const xs = [];
+    for (let i = 0; i < p.length; i++) {
+      const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % p.length];
+      if ((y0 <= y && y1 > y) || (y1 <= y && y0 > y)) xs.push(x0 + ((y - y0) / (y1 - y0)) * (x1 - x0));
+    }
+    xs.sort((m, n) => m - n);
+    for (let i = 0; i + 1 < xs.length; i += 2) rect(Math.round(xs[i]), y, Math.max(1, Math.round(xs[i + 1]) - Math.round(xs[i])), 1, c);
+  }
+}
+// Geordnetes Dithering (Bayer 4×4): so bekommt man Verläufe aus 16 Farben
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+function verlauf(x, y, w, h, farben) {
+  const n = farben.length - 1;
+  for (let j = 0; j < h; j++) {
+    const f = (j / h) * n, k = Math.min(n - 1, f | 0), t = (f - k) * 16;
+    for (let i = 0; i < w; i++) px(x + i, y + j, BAYER[((y + j) & 3) * 4 + ((x + i) & 3)] < t ? farben[k + 1] : farben[k]);
+  }
+}
+
+function text(s, x, y, c, sc = 1, hg = -1) {
+  s = gross(s);
+  for (let k = 0; k < s.length; k++) {
+    const g = FONT[s[k]];
+    if (hg >= 0) rect(x + k * 8 * sc, y, 8 * sc, 8 * sc, hg);
+    if (!g) continue;
+    const gx = x + k * 8 * sc;
+    if (gx + ox > cx1 || gx + ox + 8 * sc < cx0) continue;
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++)
+      if (g[j] & (128 >> i)) { if (sc === 1) px(gx + i, y + j, c); else rect(gx + i * sc, y + j * sc, sc, sc, c); }
+  }
+}
+const mitte = (s, y, c, sc = 1, hg = -1) => text(s, Math.round((IW - gross(s).length * 8 * sc) / 2), y, c, sc, hg);
+function schatten(s, x, y, c, sc = 1) { text(s, x + 1, y + 1, SCHWARZ, sc); text(s, x, y, c, sc); }
+function mitteS(s, y, c, sc = 1) { mitte(s, y + 1, SCHWARZ, sc); mitte(s, y, c, sc); }
+// Umbruch auf n Zeichen
+function umbruch(s, n) {
+  const out = []; let z = '';
+  for (const w of s.split(' ')) { if ((z + ' ' + w).trim().length > n) { out.push(z); z = w; } else z = (z + ' ' + w).trim(); }
+  if (z) out.push(z);
+  return out;
+}
+
+// Logo-Schrift: 8×8-Glyphe, zweimal mit Scale2x geglättet, dazu Verlauf, Kontur und Schatten
+const logoCache = {};
+function glyph4(ch) {
+  if (logoCache[ch]) return logoCache[ch];
+  let n = 10, b = new Uint8Array(100);
+  const g = FONT[ch] || FONT[' '] || new Uint8Array(8);
+  for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) if (g[j] & (128 >> i)) b[(j + 1) * n + i + 1] = 1;
+  for (let r = 0; r < 2; r++) {
+    const m = n * 2, o = new Uint8Array(m * m), at = (x, y) => (x < 0 || y < 0 || x >= n || y >= n ? 0 : b[y * n + x]);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const p = at(x, y), A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1);
+      o[2 * y * m + 2 * x] = C === A && C !== D && A !== B ? A : p;
+      o[2 * y * m + 2 * x + 1] = A === B && A !== C && B !== D ? B : p;
+      o[(2 * y + 1) * m + 2 * x] = D === C && D !== B && C !== A ? C : p;
+      o[(2 * y + 1) * m + 2 * x + 1] = B === D && B !== A && D !== C ? D : p;
+    }
+    b = o; n = m;
+  }
+  return (logoCache[ch] = { b, n });
+}
+function logo(s, x, y, farbe, opt = {}) {
+  const { schraeg = 0.2, abstand = 33, kontur = SCHWARZ, tief = 3, tiefFarbe = BRAUN } = opt;
+  s = gross(s);
+  const lauf = (dx, dy, f) => {
+    for (let k = 0; k < s.length; k++) {
+      const { b, n } = glyph4(s[k]);
+      for (let j = 0; j < n; j++) { const sh = Math.round((n - j) * schraeg);
+        for (let i = 0; i < n; i++) if (b[j * n + i]) px(x + k * abstand + i + sh + dx - 4, y + j + dy - 4, typeof f === 'function' ? f(j - 4, k) : f); }
+    }
+  };
+  for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1], [tief + 1, tief], [tief, tief + 1], [tief - 1, tief]]) lauf(a, b, kontur);
+  for (let t = tief; t > 0; t--) lauf(t, t, tiefFarbe);
+  lauf(0, 0, farbe);
+}
+
+// Bildchen aus Zeichenketten: '.' ist durchsichtig, sonst Hex-Farbe
+function bild(z, x, y, spiegeln = false, sc = 1) {
+  for (let j = 0; j < z.length; j++) for (let i = 0; i < z[j].length; i++) {
+    const c = z[j][spiegeln ? z[j].length - 1 - i : i];
+    if (c !== '.') { const f = parseInt(c, 16); if (sc === 1) px(x + i, y + j, f); else rect(x + i * sc, y + j * sc, sc, sc, f); }
+  }
+}
+const BILD = {
+  brot: ['..99999999..', '.9888888889.', '988787878889', '988878787889', '988888888889', '.9777777779.', '.9777777779.', '.9999999999.'],
+  diskette: ['bbbbbbbbbb', 'b1111111bb', 'baaaaaaabb', 'b1111111bb', 'bbbbbbbbbb', 'bbbb00bbbb', 'bbb0ff0bbb', 'bbbb00bbbb', 'bbbbbbbbbb', 'bbbb00bbbb'],
+  luefter: ['..bbbbbb..', '.bff..3fb.', 'bfff..33fb', 'b.fff33..b', 'b...00...b', 'b...00...b', 'b..33fff.b', 'bf33..fffb', '.bf3..ffb.', '..bbbbbb..'],
+  kaefer: ['0..00..0', '.022220.', '02122120', '02222220', '02200220', '02222220', '.022220.', '0.0..0.0'],
+  ziegel: ['aaaaaaaaaaaa', 'a2222222222a', 'a2222222222a', 'a2222222222a', 'a2222222222a', '222222222222'],
+  schaf: ['...11111111..', '..1111111111.', '0011111111111', '0b01111111111', '0001111111111', '..1111111111.', '...0.0..0.0..', '...0.0..0.0..'],
+  herz: ['.22.22.', '2a22222', '2222222', '.22222.', '..222..', '...2...'],
+};
+
+// Der Brotkasten persönlich
+function brotkasten(x, y, s = 1, gold = false) {
+  const a = gold ? GELB : HELLGRAU, b = gold ? ORANGE : GRAU, c = gold ? BRAUN : DUNKELGRAU;
+  const R = (i, j, w, h, f) => rect(x + i * s, y + j * s, w * s, h * s, f);
+  R(1, 0, 38, 1, a); R(0, 1, 40, 7, a); R(0, 8, 40, 5, b); R(1, 13, 38, 1, c);
+  for (let i = 0; i < 6; i++) R(24 + i * 2, 1, 1, 2, b);
+  R(2, 1, 9, 1, gold ? ROT : BLAU); R(36, 3, 2, 1, ROT);
+  for (let j = 0; j < 4; j++) { R(3 + (j & 1), 4 + j * 2, 29, 1.5, c); for (let i = 0; i < 14; i++) R(4 + (j & 1) + i * 2, 4 + j * 2, 1, 1, gold ? BRAUN : BRAUN); }
+  R(9, 12, 17, 1, c);
+  for (let j = 0; j < 4; j++) R(34, 5 + j * 2, 4, 1.5, gold ? ROT : ORANGE);
+}
+
+// ── Ausgabe auf die Leinwand ─────────────────────────────────────────────────
+const LUT = Uint32Array.from(PAL, (h) => (255 << 24) | (parseInt(h.slice(5, 7), 16) << 16) | (parseInt(h.slice(3, 5), 16) << 8) | parseInt(h.slice(1, 3), 16));
+const Schirm = {
+  init(canvas) {
+    this.cv = canvas; this.ctx = canvas.getContext('2d');
+    this.klein = document.createElement('canvas'); this.klein.width = W; this.klein.height = H;
+    this.kctx = this.klein.getContext('2d'); this.img = this.kctx.createImageData(W, H);
+    this.buf = new Uint32Array(this.img.data.buffer); this.k = 0; this.bg = -1;
+  },
+  passen(bw, bh) {   // intern ganzzahlig vergrößert, damit jedes Pixel gleich groß ist; der Browser passt den Rest weich ein
+    const dpr = window.devicePixelRatio || 1;
+    const f = Math.max(0.2, Math.min((bw * dpr) / W, (bh * dpr) / H)), k = clamp(Math.ceil(f - 0.02), 1, 8);
+    if (k !== this.k) {
+      this.k = k; this.cv.width = W * k; this.cv.height = H * k; this.zeilen = null;
+      if (k >= 2) {
+        const z = document.createElement('canvas'); z.width = 1; z.height = H * k; const c = z.getContext('2d');
+        c.fillStyle = 'rgba(0,0,0,.20)'; for (let y = 0; y < H; y++) c.fillRect(0, y * k + k - Math.max(1, Math.round(k / 4)), 1, Math.max(1, Math.round(k / 4)));
+        this.zeilen = z;
+      }
+    }
+    const cw = (W * f) / dpr;
+    this.cv.style.width = cw + 'px'; this.cv.style.height = (cw * H) / W + 'px';
+  },
+  zeigen() {
+    for (let i = 0; i < fb.length; i++) this.buf[i] = LUT[fb[i]];
+    this.kctx.putImageData(this.img, 0, 0);
+    const c = this.ctx, w = this.cv.width, h = this.cv.height;
+    c.imageSmoothingEnabled = false; c.drawImage(this.klein, 0, 0, w, h);
+    if (S.crt && this.zeilen) c.drawImage(this.zeilen, 0, 0, w, h);
+    const eck = fb[0] + (S.crt ? 16 : 0); if (eck !== this.bg) { this.bg = eck; const d = S.crt && this.zeilen ? 0.94 : 1; document.body.style.backgroundColor = `rgb(${[1, 3, 5].map((i) => Math.round(parseInt(PAL[eck & 15].substr(i, 2), 16) * d))})`; }   // der Rahmen reicht bis zum Fensterrand
+  },
+};
+// Rahmen um das Innenbild malen; muster(y) liefert auf Wunsch eine Farbe pro Zeile
+function rahmenMalen(muster) {
+  for (let y = 0; y < H; y++) {
+    const c = muster ? muster(y) : rahmen;
+    if (y < BY || y >= BY + IH) fb.fill(c, y * W, y * W + W);
+    else { fb.fill(c, y * W, y * W + BX); fb.fill(c, y * W + BX + IW, y * W + W); }
+  }
+}
+
+// ─── Klang ───────────────────────────────────────────────────────────────────
+// Alles entsteht live per Web Audio. Vorbild ist der Soundchip von damals:
+// Pulswelle mit wandernder Breite, Dreieck, Sägezahn, Rauschen, Filter und Arpeggios im 50-Hz-Takt.
+const NOTEN = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function hz(n) {   // 'A4', 'D#5', 'Bb3'
+  let i = 1, s = NOTEN[n[0]];
+  if (n[i] === '#') { s++; i++; } else if (n[i] === 'b') { s--; i++; }
+  return 440 * 2 ** ((s + 12 * (parseInt(n.slice(i), 10) + 1) - 69) / 12);
+}
+
+const Ton = {
+  ctx: null, an: Speicher.lies('ton', true), psst: Speicher.lies('psst', false), song: null, waves: {},
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const c = (this.ctx = new AC());
+    this.master = c.createGain(); this.pegel();
+    const komp = c.createDynamicsCompressor(); komp.threshold.value = -14; komp.ratio.value = 5;
+    this.master.connect(komp); komp.connect(c.destination);
+    this.fx = c.createGain(); this.fx.gain.value = 0.55; this.fx.connect(this.master);
+    const n = c.createBuffer(1, c.sampleRate, c.sampleRate), d = n.getChannelData(0);
+    let v = 0; for (let i = 0; i < d.length; i++) { if (i % 3 === 0) v = Math.random() * 2 - 1; d[i] = v; }   // gehaltene Zufallswerte rauschen körniger
+    this.rausch = n;
+    if (this.wunsch) { const w = this.wunsch; this.wunsch = null; this.musik(w); }
+  },
+  pegel() { if (this.master) this.master.gain.value = !this.an ? 0 : this.psst ? 0.12 : 0.6; },
+  schalte(was) { this[was] = !this[was]; Speicher.schreib(was === 'an' ? 'ton' : was, this[was]); this.pegel(); },
+  puls(d) {
+    if (!this.waves[d]) {
+      const N = 40, re = new Float32Array(N), im = new Float32Array(N);
+      for (let n = 1; n < N; n++) { re[n] = (2 / (n * Math.PI)) * Math.sin(2 * Math.PI * n * d); im[n] = (2 / (n * Math.PI)) * (1 - Math.cos(2 * Math.PI * n * d)); }
+      this.waves[d] = this.ctx.createPeriodicWave(re, im);
+    }
+    return this.waves[d];
+  },
+  // Ein Ton. f2: Zielfrequenz, w: 'p' (Puls, Breite d), 'sawtooth', 'triangle', 'square'
+  t({ f, f2, w = 'p', d = 0.5, at = 0, dur = 0.1, v = 0.3, a = 0.003, aus = this.fx, arp, vib, cut }) {
+    if (!this.ctx) return;
+    const c = this.ctx, t0 = Math.max(c.currentTime, at || c.currentTime), o = c.createOscillator(), g = c.createGain();
+    if (w === 'p') o.setPeriodicWave(this.puls(d)); else o.type = w;
+    o.frequency.setValueAtTime(f, t0);
+    if (f2) o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), t0 + dur);
+    if (arp) for (let i = 0, t = t0; t < t0 + dur; i++, t += 0.02) o.frequency.setValueAtTime(f * 2 ** (arp[i % arp.length] / 12), t);
+    if (vib && dur > 0.22) { const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = 6; lg.gain.setValueAtTime(0, t0 + 0.15); lg.gain.linearRampToValueAtTime(f * vib, t0 + 0.35); l.connect(lg); lg.connect(o.frequency); l.start(t0); l.stop(t0 + dur + 0.05); }
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + a); g.gain.setValueAtTime(v, t0 + Math.max(a, dur * 0.55)); g.gain.linearRampToValueAtTime(0, t0 + dur);
+    if (cut) { const fl = c.createBiquadFilter(); fl.type = 'lowpass'; fl.Q.value = 7; fl.frequency.setValueAtTime(cut[0], t0); fl.frequency.exponentialRampToValueAtTime(cut[1], t0 + dur); o.connect(fl); fl.connect(g); } else o.connect(g);
+    g.connect(aus); o.start(t0); o.stop(t0 + dur + 0.03);
+  },
+  // Pulsweitenmodulation: Sägezahn minus verzögerter Sägezahn, die Verzögerung wandert
+  pwm(f, at, dur, v, aus) {
+    const c = this.ctx, o = c.createOscillator(), dl = c.createDelay(0.05), inv = c.createGain(), g = c.createGain(), l = c.createOscillator(), lg = c.createGain(), vb = c.createOscillator(), vg = c.createGain();
+    o.type = 'sawtooth'; o.frequency.value = f; dl.delayTime.value = 0.38 / f; l.frequency.value = 0.9; lg.gain.value = 0.22 / f; inv.gain.value = -1;
+    vb.frequency.value = 5.6; vg.gain.setValueAtTime(0, at + 0.18); vg.gain.linearRampToValueAtTime(f * 0.009, at + 0.4); vb.connect(vg); vg.connect(o.frequency);
+    l.connect(lg); lg.connect(dl.delayTime); o.connect(g); o.connect(dl); dl.connect(inv); inv.connect(g);
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v, at + 0.008); g.gain.linearRampToValueAtTime(v * 0.6, at + dur * 0.7); g.gain.linearRampToValueAtTime(0, at + dur);
+    g.connect(aus); for (const q of [o, l, vb]) { q.start(at); q.stop(at + dur + 0.05); }
+  },
+  r({ f = 2000, f2, q = 1, typ = 'bandpass', at = 0, dur = 0.1, v = 0.3, aus = this.fx }) {
+    if (!this.ctx) return;
+    const c = this.ctx, t0 = Math.max(c.currentTime, at || c.currentTime), s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.rausch; s.loop = true; fl.type = typ; fl.Q.value = q; fl.frequency.setValueAtTime(f, t0); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
+    g.gain.setValueAtTime(v, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    s.connect(fl); fl.connect(g); g.connect(aus); s.start(t0, rnd(0.9)); s.stop(t0 + dur + 0.02);
+  },
+  // Kampfschrei: Sägezahn durch zwei Formanten. Mehr Sprachausgabe war 1983 auch nicht drin.
+  schrei(tief = 1) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth';
+    const f = 330 * tief * (0.92 + rnd(0.16)); o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 1.35, t + 0.07); o.frequency.exponentialRampToValueAtTime(f * 0.6, t + 0.28);
+    for (const [ff, q, v] of [[850, 7, 0.9], [1350, 9, 0.6], [2700, 9, 0.25]]) { const b = c.createBiquadFilter(), bg = c.createGain(); b.type = 'bandpass'; b.frequency.value = ff * (tief < 0.8 ? 0.8 : 1); b.Q.value = q; bg.gain.value = v; o.connect(b); b.connect(bg); bg.connect(g); }
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.8, t + 0.02); g.gain.linearRampToValueAtTime(0, t + 0.3); g.connect(this.fx); o.start(t); o.stop(t + 0.32);
+  },
+  fxAb(n, x) { const f = FX[n]; if (f && this.ctx) f(this, this.ctx.currentTime, x); },
+
+  // ── Musik ──
+  musik(name) {
+    if (!this.ctx) { this.wunsch = name; return; }
+    if (this.song && this.song.name === name) return;
+    this.stille();
+    const q = MUSIK[name]; if (!q) return;
+    const g = this.ctx.createGain(); g.gain.value = q.v || 0.5; g.connect(this.master);
+    const s = { name, g, q, plan: new Map(), len: 0, i: 0, next: this.ctx.currentTime + 0.06, dt: 60 / q.bpm / 4 };
+    const add = (i, e) => { if (!s.plan.has(i)) s.plan.set(i, []); s.plan.get(i).push(e); };
+    for (const sp of ['lead', 'zwei', 'arp', 'bass']) if (q[sp]) {
+      let i = 0;
+      for (const tok of q[sp].split(/[\s|]+/).filter(Boolean)) { const [n, l] = tok.split(':'); const L = +l || 1; if (n !== '-') add(i, { sp, n, l: L }); i += L; }
+      s.len = Math.max(s.len, i);
+    }
+    if (q.wurzel) q.wurzel.split(' ').forEach((w, takt) => { [0, 0, 12, 0, 0, 12, 7, 12].forEach((o, k) => add(takt * 16 + k * 2, { sp: 'bass', n: w, o, l: 2 })); });
+    if (q.drum) for (let i = 0; i < s.len; i++) { const z = q.drum[i % q.drum.length]; if (z !== '-') add(i, { sp: 'drum', n: z, l: 1 }); }
+    this.song = s;
+  },
+  stille() {
+    if (!this.song) return; const g = this.song.g, t = this.ctx.currentTime; this.song = null; this.wunsch = null;
+    g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 0.06); setTimeout(() => g.disconnect(), 400);
+  },
+  takt() {   // wird jedes Bild aufgerufen und plant ein kleines Stück voraus
+    const s = this.song; if (!s || !this.ctx || this.ctx.state !== 'running') return;
+    const jetzt = this.ctx.currentTime; if (s.next < jetzt - 0.3) s.next = jetzt + 0.03;
+    while (s.next < jetzt + 0.18) {
+      if (s.i >= s.len) { if (s.q.einmal) { this.song = null; return; } s.i = 0; }
+      for (const e of s.plan.get(s.i) || []) this.note(e, s, s.next, e.l * s.dt);
+      s.i++; s.next += s.dt;
+    }
+  },
+  note(e, s, at, dur) {
+    const aus = s.g;
+    if (e.sp === 'lead') this.pwm(hz(e.n), at, dur * 0.96, 0.2, aus);
+    else if (e.sp === 'zwei') this.t({ f: hz(e.n), d: 0.25, at, dur: dur * 0.9, v: 0.13, aus, vib: 0.008 });
+    else if (e.sp === 'bass') this.t({ f: hz(e.n) * 2 ** ((e.o || 0) / 12), w: 'sawtooth', at, dur: dur * 0.92, v: 0.34, aus, cut: [900, 220] });
+    else if (e.sp === 'arp') { const m = e.n.slice(-1); this.t({ f: hz(e.n.slice(0, -1)), d: 0.125, at, dur: dur * 0.97, v: 0.1, aus, arp: m === 'm' ? [0, 3, 7, 12] : m === 'o' ? [0, 3, 6, 9] : [0, 4, 7, 12] }); }
+    else if (e.n === 'k') { this.t({ f: 160, f2: 38, w: 'triangle', at, dur: 0.13, v: 0.7, aus }); this.r({ f: 900, at, dur: 0.02, v: 0.25, aus }); }
+    else if (e.n === 's') { this.r({ f: 1900, q: 0.6, at, dur: 0.12, v: 0.42, aus }); this.t({ f: 220, f2: 110, w: 'triangle', at, dur: 0.07, v: 0.4, aus }); }
+    else if (e.n === 'h') this.r({ f: 7000, typ: 'highpass', at, dur: 0.035, v: 0.13, aus });
+  },
+};
+
+const FX = {
+  luft: (s) => s.r({ f: 700, f2: 2600, q: 2, dur: 0.09, v: 0.35 }),
+  treffer: (s, t, x = 1) => { s.r({ f: 1500 / x, f2: 300, q: 0.7, dur: 0.12 * x, v: 0.9 }); s.t({ f: 210 / x, f2: 55, w: 'square', dur: 0.12 * x, v: 0.4 }); },
+  schwer: (s, t) => { s.r({ f: 900, f2: 120, q: 0.5, dur: 0.28, v: 1 }); s.t({ f: 160, f2: 35, w: 'square', dur: 0.26, v: 0.5 }); },
+  block: (s, t) => { s.t({ f: 1250, d: 0.125, dur: 0.05, v: 0.28 }); s.t({ f: 1870, d: 0.125, at: t + 0.02, dur: 0.09, v: 0.2 }); },
+  sprung: (s) => s.t({ f: 190, f2: 520, d: 0.25, dur: 0.14, v: 0.16 }),
+  landen: (s) => s.r({ f: 260, q: 0.8, dur: 0.06, v: 0.4 }),
+  wurf: (s) => { s.t({ f: 900, f2: 260, d: 0.125, dur: 0.16, v: 0.16 }); s.r({ f: 3000, f2: 900, dur: 0.12, v: 0.2 }); },
+  peng: (s, t) => { s.t({ f: 760, f2: 1500, dur: 0.06, v: 0.22 }); s.r({ f: 3500, dur: 0.07, v: 0.4 }); },
+  ko: (s, t) => { s.t({ f: 700, f2: 60, d: 0.25, dur: 0.8, v: 0.32, vib: 0 }); s.r({ f: 500, f2: 80, q: 0.4, dur: 0.6, v: 0.7 }); },
+  gong: (s, t) => { for (const [f, v] of [[196, 0.4], [294, 0.22], [415, 0.18], [523, 0.1]]) s.t({ f, w: 'triangle', dur: 1.1, v }); s.r({ f: 1200, dur: 0.05, v: 0.4 }); },
+  klick: (s) => s.r({ f: 2600, q: 3, dur: 0.018, v: 0.4 }),
+  wahl: (s, t) => { s.t({ f: 520, dur: 0.05, v: 0.18 }); s.t({ f: 780, at: t + 0.05, dur: 0.07, v: 0.18 }); },
+  zahl: (s) => s.t({ f: 1040, d: 0.125, dur: 0.03, v: 0.14 }),
+  leben: (s, t) => ['C5', 'E5', 'G5', 'C6', 'E6', 'G6'].forEach((n, i) => s.t({ f: hz(n), d: 0.25, at: t + i * 0.055, dur: 0.09, v: 0.2 })),
+  laser: (s) => s.t({ f: 1900, f2: 180, d: 0.25, dur: 0.24, v: 0.2 }),
+  beep: (s, t) => { s.t({ f: 1070 + irnd(3) * 200, w: 'triangle', dur: 0.09, v: 0.3 }); s.t({ f: 2025 + irnd(2) * 200, w: 'triangle', dur: 0.09, v: 0.18 }); },
+  koppler: (s, t) => { s.t({ f: 2100, w: 'triangle', dur: 0.4, v: 0.16 }); for (let i = 0; i < 14; i++) s.t({ f: i % 2 ? 1270 : 1070, w: 'triangle', at: t + 0.42 + i * 0.03, dur: 0.03, v: 0.16 }); s.r({ f: 1800, q: 0.7, at: t + 0.85, dur: 0.5, v: 0.22 }); },
+  laufwerk: (s, t) => { for (let i = 0; i < 4; i++) { s.r({ f: 420, q: 3, at: t + i * 0.055, dur: 0.035, v: 0.55 }); s.t({ f: 95, w: 'square', at: t + i * 0.055, dur: 0.025, v: 0.16 }); } },
+  schritt: (s, t) => s.t({ f: 140, w: 'square', dur: 0.02, v: 0.12 }),
+  lader: (s, t) => s.t({ f: irnd(2) ? 1200 : 2400, w: 'square', dur: 0.025, v: 0.05 }),
+  einschalten: (s, t) => { s.r({ f: 300, dur: 0.05, v: 0.9 }); s.t({ f: 50, w: 'sawtooth', dur: 0.7, v: 0.12 }); s.t({ f: 15600, w: 'triangle', dur: 0.5, v: 0.015 }); },
+  tatue: (s, t) => { for (let i = 0; i < 6; i++) s.t({ f: i % 2 ? 580 : 435, d: 0.25, at: t + i * 0.42, dur: 0.4, v: 0.17 }); },
+  maeh: (s, t) => s.t({ f: 420, f2: 330, w: 'sawtooth', dur: 0.5, v: 0.14, vib: 0.07, cut: [1500, 900] }),
+  stern: (s, t) => ['A5', 'C6', 'E6', 'A6', 'C7', 'E7'].forEach((n, i) => s.t({ f: hz(n), w: 'triangle', at: t + i * 0.09, dur: 0.3, v: 0.16 })),
+  fehler: (s, t) => { s.t({ f: 180, w: 'square', dur: 0.12, v: 0.2 }); s.t({ f: 130, w: 'square', at: t + 0.13, dur: 0.2, v: 0.2 }); },
+  roboter: (s, t) => { for (let i = 0; i < 5; i++) s.t({ f: 90 + irnd(8) * 22, d: 0.25, at: t + i * 0.07, dur: 0.06, v: 0.2 }); },
+};
+
+// ─── Musik ───────────────────────────────────────────────────────────────────
+// Eigene Stücke in einem Mini-Trackerformat: NOTE:LÄNGE in Sechzehnteln, "-" ist Pause.
+// lead = Pulsweitenmodulation, zwei = zweite Stimme, arp = Akkord im 50-Hz-Arpeggio (m Moll, M Dur, o vermindert),
+// wurzel = ein Basston pro Takt, daraus entsteht die Bassfigur.
+// Einzige fremde Melodie: „Stille Nacht“ (F. X. Gruber, 1818), längst gemeinfrei.
+const MUSIK = {
+  titel: { bpm: 118, v: 0.5,
+    lead: `A4:6 C5:2 D5:4 E5:4 | G5:6 E5:2 D5:4 C5:4 | D5:6 E5:2 C5:4 A4:4 | G4:4 A4:12 | A5:6 G5:2 E5:4 D5:4 | E5:6 G5:2 A5:4 C6:4 | A5:4 G5:4 E5:4 D5:4 | E5:2 D5:2 C5:2 D5:2 A4:8
+      | E5:2 E5:1 D5:1 C5:4 D5:2 D5:1 C5:1 A4:4 | C5:2 C5:1 A4:1 G4:4 A4:8 | E5:2 E5:1 D5:1 C5:4 D5:2 E5:2 G5:4 | A5:3 G5:1 E5:4 D5:8 | A5:6 G5:2 E5:4 D5:4 | C5:6 D5:2 E5:4 G5:4 | E5:4 D5:4 C5:4 B4:4 | A4:12 -:4`,
+    arp: 'A3m:16 C4M:16 F3M:16 A3m:16 F3M:16 C4M:16 D4m:16 E3M:16 A3m:8 G3M:8 F3M:8 A3m:8 A3m:8 G3M:8 F3M:8 G3M:8 F3M:16 C4M:16 D4m:8 E3M:8 A3m:16',
+    wurzel: 'A1 C2 F1 A1 F1 C2 D2 E2 A1 F1 A1 F1 F1 C2 D2 A1', drum: 'k-h-s-h-k-k-s-hh' },
+  kampf1: { bpm: 138, v: 0.42,
+    lead: `D5:3 F5:1 G5:2 A5:3 G5:1 F5:2 D5:4 | C5:3 D5:3 F5:2 D5:8 | A5:3 C6:1 A5:2 G5:3 F5:1 G5:2 A5:4 | G5:2 F5:2 D5:2 C5:2 D5:8 | F5:2 G5:2 A5:4 C6:3 A5:1 G5:4 | A5:2 G5:2 F5:2 D5:2 F5:4 C5:4 | D5:2 F5:2 G5:2 A5:2 G5:2 F5:2 D5:2 C5:2 | D5:3 C5:1 D5:4 -:8`,
+    arp: 'D4m:16 D4m:8 C4M:8 D4m:16 C4M:8 D4m:8 Bb3M:16 F3M:16 G3m:16 A3m:8 D4m:8', wurzel: 'D2 D2 D2 C2 Bb1 F1 G1 A1', drum: 'k-hhs-h-k-khs-hh' },
+  kampf2: { bpm: 150, v: 0.42,
+    lead: `E5:2 E5:2 G5:2 A5:2 B5:4 A5:4 | G5:2 A5:2 G5:2 E5:2 D5:4 B4:4 | E5:2 E5:2 G5:2 A5:2 B5:2 D6:2 B5:4 | A5:2 G5:2 E5:2 G5:2 E5:8 | D6:3 B5:1 A5:4 B5:3 A5:1 G5:4 | A5:3 G5:1 E5:4 G5:3 E5:1 D5:4 | E5:2 G5:2 A5:2 B5:2 D6:2 B5:2 A5:2 G5:2 | E5:6 D5:2 E5:8`,
+    arp: 'E4m:16 D4M:8 G3M:8 E4m:16 C4M:8 E4m:8 G3M:16 A3m:8 D4M:8 E4m:16 D4M:8 E4m:8', wurzel: 'E1 G1 E1 C2 G1 A1 E1 E1', drum: 'k-h-s-hkk-h-s-hs' },
+  kampf3: { bpm: 144, v: 0.42,
+    lead: `A5:1 -:1 A5:1 -:1 G5:2 E5:2 G5:4 A5:4 | C6:3 B5:1 G5:4 E5:8 | F5:1 -:1 F5:1 -:1 E5:2 C5:2 E5:4 F5:4 | G5:3 F5:1 E5:4 D5:8 | A5:2 B5:2 C6:2 E6:2 D6:4 C6:4 | B5:2 C6:2 B5:2 G5:2 E5:8 | F5:2 G5:2 A5:2 C6:2 B5:4 G#5:4 | A5:6 E5:2 A5:8`,
+    zwei: 'A3:4 E4:4 A4:4 E4:4 C4:4 G4:4 C5:4 G4:4 F3:4 C4:4 F4:4 C4:4 G3:4 D4:4 G4:4 D4:4 A3:4 E4:4 A4:4 E4:4 E4:4 G4:4 B4:4 G4:4 F3:4 C4:4 E4:4 G#4:4 A4:8 -:8',
+    wurzel: 'A1 C2 F1 G1 A1 E2 F1 A1', drum: 'k-hks-h-k-hks-hh' },
+  boss: { bpm: 162, v: 0.42,
+    lead: `C5:2 C5:2 D#5:2 C5:2 F#5:4 F5:4 | D#5:2 C5:2 A#4:2 C5:2 G4:8 | C5:2 C5:2 D#5:2 C5:2 G5:4 F#5:4 | F5:2 D#5:2 D5:2 B4:2 C5:8 | G#5:4 G5:4 F5:4 D#5:4 | D5:2 D#5:2 F5:2 D5:2 B4:8 | C5:1 D#5:1 G5:1 C6:1 B5:1 G5:1 D#5:1 C5:1 C5:1 F5:1 G#5:1 C6:1 B5:1 G#5:1 F5:1 C5:1 | B5:4 G5:4 F5:4 D5:4`,
+    arp: 'C4m:16 C4m:8 G3M:8 C4m:16 G3M:8 C4m:8 G#3M:16 G3M:16 C4m:8 F3m:8 G3M:16', wurzel: 'C2 C2 C2 G1 G#1 G1 C2 G1', drum: 'k-hhs-hkk-hks-ss' },
+  bonus: { bpm: 156, v: 0.42,
+    lead: `C5:2 E5:2 G5:2 E5:2 A5:2 G5:2 E5:4 | D5:2 E5:2 D5:2 C5:2 A4:4 G4:4 | C5:2 E5:2 G5:2 A5:2 C6:4 A5:4 | G5:2 E5:2 D5:2 E5:2 C5:8 | F5:2 A5:2 C6:2 A5:2 G5:2 E5:2 C5:4 | D5:2 F5:2 A5:2 F5:2 G5:8 | C6:2 A5:2 G5:2 E5:2 F5:2 E5:2 D5:2 E5:2 | C5:4 G4:4 C5:8`,
+    arp: 'C4M:16 D4m:8 G3M:8 C4M:16 G3M:8 C4M:8 F3M:8 C4M:8 D4m:8 G3M:8 A3m:8 G3M:8 C4M:16', wurzel: 'C2 D2 C2 G1 F1 G1 A1 C2', drum: 'k-h-s-h-k-h-s-hh' },
+  crack: { bpm: 128, v: 0.5,
+    lead: `-:64 | A4:2 E5:2 D5:2 E5:4 C5:2 D5:4 | B4:2 G4:2 B4:2 D5:6 C5:2 B4:2 | A4:2 E5:2 D5:2 E5:4 G5:2 A5:4 | G5:3 E5:3 D5:2 E5:8 | F5:4 E5:2 D5:4 C5:2 D5:4 | E5:4 D5:2 B4:4 G4:2 B4:4 | C5:2 D5:2 E5:2 A5:4 G5:2 E5:4 | D5:3 E5:3 B4:2 A4:8`,
+    arp: 'A3m:16 G3M:16 F3M:16 E3m:8 G3M:8 A3m:16 G3M:16 F3M:16 E3m:8 G3M:8 F3M:16 G3M:16 A3m:16 G3M:8 A3m:8', wurzel: 'A1 G1 F1 E1 A1 G1 F1 E1 F1 G1 A1 G1', drum: 'k--hs-h-k-khs--h' },
+  geschichte: { bpm: 84, v: 0.45,
+    lead: `A4:8 E5:8 | D5:6 C5:2 A4:8 | F4:8 C5:8 | B4:6 A4:2 G4:8 | A4:8 E5:8 | G5:6 E5:2 D5:8 | F5:4 E5:4 D5:4 B4:4 | A4:16`,
+    arp: 'A3m:32 F3M:32 A3m:16 C4M:16 D4m:8 E3M:8 A3m:16', bass: 'A1:16 A1:16 F1:16 G1:16 A1:16 C2:16 D2:8 E2:8 A1:16' },
+  ende: { bpm: 92, v: 0.5,
+    lead: `F4:4 A4:4 C5:6 D5:2 | C5:6 A4:2 G4:8 | Bb4:4 D5:4 F5:6 G5:2 | E5:6 C5:2 C5:8 | A5:6 G5:2 F5:4 D5:4 | C5:6 D5:2 F5:4 A5:4 | G5:6 F5:2 E5:4 G5:4 | F5:16`,
+    arp: 'F3M:16 C4M:16 Bb3M:16 C4M:16 D4m:16 F3M:16 C4M:16 F3M:16', bass: 'F1:8 F2:8 C2:8 C2:8 Bb1:8 Bb1:8 C2:8 C2:8 D2:8 D2:8 F1:8 A1:8 C2:8 C2:8 F1:16', drum: 'k---h---s---h---' },
+  stillenacht: { bpm: 96, v: 0.55,
+    lead: `G4:3 A4:1 G4:2 E4:6 | G4:3 A4:1 G4:2 E4:6 | D5:4 D5:2 B4:6 | C5:4 C5:2 G4:6 | A4:4 A4:2 C5:3 B4:1 A4:2 | G4:3 A4:1 G4:2 E4:6 | A4:4 A4:2 C5:3 B4:1 A4:2 | G4:3 A4:1 G4:2 E4:6 | D5:4 D5:2 F5:3 D5:1 B4:2 | C5:6 E5:6 | C5:3 G4:1 E4:2 G4:3 F4:1 D4:2 | C4:12`,
+    arp: 'C4M:12 C4M:12 G3M:12 C4M:12 F3M:12 C4M:12 F3M:12 C4M:12 G3M:12 C4M:12 C4M:6 G3M:6 C4M:12', bass: 'C2:12 C2:12 G1:12 C2:12 F1:12 C2:12 F1:12 C2:12 G1:12 C2:12 C2:6 G1:6 C2:12' },
+  sieg: { bpm: 150, v: 0.5, einmal: true, lead: 'D5:1 D5:1 D5:2 G5:4 A5:2 G5:2 A5:2 C6:2 D6:8 -:8', arp: 'G3M:8 C4M:8 D4M:8 -:8', wurzel: 'G1 D2' },
+  verloren: { bpm: 100, v: 0.5, einmal: true, lead: 'A4:3 G4:1 E4:4 F4:3 E4:1 D4:4 C4:4 B3:4 A3:8', arp: 'A3m:8 D4m:8 E3M:8 A3m:8' },
+  joshua: { bpm: 70, v: 0.4, zwei: 'E4:4 G4:4 B4:4 G4:4 D4:4 F#4:4 A4:4 F#4:4 C4:4 E4:4 G4:4 E4:4 B3:4 D#4:4 F#4:4 B4:4', bass: 'E2:16 D2:16 C2:16 B1:16' },
+};
+
+// ─── Figuren ─────────────────────────────────────────────────────────────────
+// Kämpfer sind Skelette aus zehn Winkeln. 0° zeigt nach unten, 90° nach vorn, 180° nach oben.
+// Reihenfolge: Rumpfneigung, Kopf, vorderer Arm (oben, unten), hinterer Arm, vorderes Bein, hinteres Bein.
+const POSE = {
+  steh: [6, 0, 55, 125, 25, 115, 24, -6, -16, -34], geh1: [6, 0, 55, 125, 25, 115, 32, 8, -26, -44], geh2: [6, 0, 55, 125, 25, 115, -6, -28, 14, 2],
+  hock: [30, -12, 66, 135, 40, 125, 100, -10, 50, -78], sprung: [10, 0, 70, 140, -30, 20, 70, -30, 35, -60], fall: [0, 0, 110, 130, -60, -20, 30, -10, -10, -50],
+  hol: [-4, 0, -30, 100, 45, 120, 24, -6, -16, -34], gerade: [16, 0, 88, 90, -25, 80, 38, 0, -32, -38], hoch: [8, 0, 120, 117, -25, 80, 34, 0, -28, -36],
+  ruecken: [-8, 0, 40, 120, 96, 94, 30, 0, -26, -32], hockhol: [30, -12, 0, 110, 40, 125, 100, -10, 50, -78], hockschlag: [34, -14, 84, 88, 20, 110, 100, -10, 50, -78],
+  aufwaerts: [-6, 0, 152, 174, -20, 60, 15, 0, -15, -20], trittHol: [-4, 0, 40, 120, 20, 110, 84, -20, -6, -14], tritt: [-22, 10, 20, 90, -30, 40, 92, 92, -6, -10],
+  trittHoch: [-38, 15, 10, 70, -40, 20, 128, 126, -8, -12], dreh1: [-6, 0, 80, 110, -70, -60, 40, -40, -6, -10], dreh: [-30, 10, -20, 40, 60, 100, 110, 106, -10, -14],
+  feger: [-10, 0, 30, 100, -50, -20, 86, 88, 70, -76], rutsch: [-56, 40, -60, -50, 40, 90, 80, 87, 70, 20],
+  lufttritt: [14, 0, 50, 110, -40, 0, 82, 86, 62, -58], sturz: [-12, 0, 60, 110, -50, -20, 48, 46, 70, -50], luftrueck: [48, -30, 60, 110, 20, 60, 40, -30, -92, -90],
+  luftschlag: [26, 0, 92, 90, -30, 60, 60, -30, 30, -60], hammer: [36, 0, 42, 38, -30, 30, 60, -40, 30, -70],
+  wurfHol: [-14, 0, 170, 200, 160, 190, 24, -6, -16, -34], wurf: [18, 0, 95, 85, 100, 90, 40, 0, -34, -38],
+  getroffen: [-24, -25, 20, 60, -20, 30, 20, -10, -20, -30], getroffenTief: [34, 15, 40, 80, 20, 70, 24, -20, -16, -40],
+  ko: [-88, -5, -130, -110, 95, 95, 84, 87, 80, 72], sieg: [0, 0, 165, 178, 160, 172, 14, 0, -14, -4], essen: [0, 0, 60, 162, 10, 20, 10, 0, -10, -6],
+  flug: [80, -60, 98, 95, 94, 90, -80, -85, -88, -92], benommen: [12, 30, 15, 10, -5, 0, 18, -8, -12, -22], gruss: [48, 20, 10, 20, 0, 10, 4, 0, -4, 0],
+  ruhe: [0, 0, 8, 14, -8, -2, 6, 0, -6, -2], zeigen: [2, 0, 100, 98, -8, 0, 8, 0, -8, -4], tippen: [18, 10, 50, 85, 45, 82, 88, 0, 84, 0], ruder: [6, 0, 20, 160, 10, 60, 24, -6, -16, -34],
+  schwebe: [0, 0, 60, 100, 40, 80, 20, -30, -5, -50],
+};
+const vek = (a, l) => [Math.sin(a * RAD) * l, Math.cos(a * RAD) * l];
+
+// Rechnet aus Winkeln echte Bildpunkte. Dieselben Punkte benutzt später die Trefferabfrage.
+function skelett(p, look, x, y, dir, luft) {
+  const s = look.s || 1, bein = 13 * s, rumpf = 17 * s, arm = 10 * s, kopf = (look.kopf || 6) * s;
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1]], q = {};
+  const hals = [Math.sin(p[0] * RAD) * rumpf, -Math.cos(p[0] * RAD) * rumpf], sch = [hals[0] * 0.88, hals[1] * 0.88];
+  q.hals = hals; q.kopf = add(hals, [Math.sin((p[0] + p[1]) * RAD) * (kopf + s), -Math.cos((p[0] + p[1]) * RAD) * (kopf + s)]);
+  q.sch = sch; q.eV = add(sch, vek(p[2], arm)); q.hV = add(q.eV, vek(p[3], arm)); q.eH = add(sch, vek(p[4], arm)); q.hH = add(q.eH, vek(p[5], arm));
+  q.kV = vek(p[6], bein); q.fV = add(q.kV, vek(p[7], bein)); q.kH = vek(p[8], bein); q.fH = add(q.kH, vek(p[9], bein)); q.huefte = [0, 0];
+  let tief = 26.5 * s;
+  if (!luft) tief = Math.max(q.fV[1] + 2.5 * s, q.fH[1] + 2.5 * s, q.kV[1] + 3 * s, q.kH[1] + 3 * s, 5 * s, hals[1] + 6 * s, q.kopf[1] + kopf, q.hV[1] + 2, q.hH[1] + 2);
+  for (const k in q) q[k] = [x + q[k][0] * dir, y - tief + q[k][1]];
+  q.r = kopf; q.s = s; q.dir = dir; q.p = p;
+  return q;
+}
+
+// Kontur + Fläche in einem Zug
+function glied(a, b, r0, r1, c, k = SCHWARZ) { if (k >= 0) limb(a[0], a[1], b[0], b[1], r0 + 1, r1 + 1, k); limb(a[0], a[1], b[0], b[1], r0, r1, c); }
+
+function maleBein(q, k, f, winkel, L, dunkel) {
+  const s = q.s, h = dunkel ? DUNKLER[L.hose] : L.hose, d = L.dick ? 1.25 : 1, kt = L.kontur ?? SCHWARZ;
+  glied(q.huefte, q[k], 4 * s * d, 3.4 * s, h, kt); glied(q[k], q[f], 3.3 * s, 2.6 * s, h, kt); limb(q.huefte[0], q.huefte[1], q[k][0], q[k][1], 4 * s * d, 3.4 * s, h);
+  const z = vek(winkel + 82, 4 * s), sp = [q[f][0] + z[0] * q.dir, q[f][1] + z[1]];
+  glied(q[f], sp, 2.2 * s, 1.6 * s, dunkel ? DUNKLER[L.schuh] : L.schuh, kt);
+}
+function maleArm(q, e, h, L, dunkel) {
+  const s = q.s, a = dunkel ? DUNKLER[L.aermel] : L.aermel, hd = dunkel ? DUNKLER[L.haut] : L.haut, kt = L.kontur ?? SCHWARZ;
+  glied(q.sch, q[e], 2.9 * s, 2.5 * s, a, kt); glied(q[e], q[h], 2.3 * s, 1.8 * s, L.lang ? a : hd, kt); limb(q.sch[0], q.sch[1], q[e][0], q[e][1], 2.9 * s, 2.5 * s, a);
+  disc(q[h][0], q[h][1], 2.9 * s, kt >= 0 ? kt : hd); disc(q[h][0], q[h][1], 2.1 * s, L.handschuh !== undefined ? L.handschuh : hd);
+}
+function maleKopf(q, L, t, zustand) {
+  const [x, y] = q.kopf, r = q.r, d = q.dir, s = q.s, kt = L.kontur ?? SCHWARZ, wut = zustand === 'getroffen';
+  const auge = (dx = 0) => { if (zustand === 'ko') { px(x + d * 2 - 1, y - 1, SCHWARZ); px(x + d * 2 + 1, y + 1, SCHWARZ); px(x + d * 2 + 1, y - 1, SCHWARZ); px(x + d * 2 - 1, y + 1, SCHWARZ); px(x + d * 2, y, SCHWARZ); } else { const ex = Math.round(x + d * (2.4 * s + dx)); rect(ex - 1, y - 1, 3, wut ? 1 : 3, wut ? SCHWARZ : WEISS); if (!wut) rect(ex + (d > 0 ? 0 : -1), y - 1, 2, 2, SCHWARZ); } };
+  const w = Math.sin(t * 0.14) * 2;
+  switch (L.kopfart) {
+    case 'netzteil':
+      rect(x - 9, y - 8, 18, 15, SCHWARZ); rect(x - 8, y - 7, 16, 13, DUNKELGRAU); rect(x - 8, y - 7, 16, 2, GRAU);
+      for (let i = 0; i < 4; i++) rect(x - 6 + i * 3, y - 4, 1, 3, SCHWARZ);
+      rect(x + d * 4 - 3, y - 1, 2, 2, L.heiss ? GELB : ROT); rect(x + d * 4 + 1, y - 1, 2, 2, L.heiss ? GELB : ROT); rect(x + d * 3 - 2, y + 3, 5, 1, HELLGRAU); return;
+    case 'auge':
+      rect(x - 9, y - 10, 18, 19, SCHWARZ); rect(x - 8, y - 9, 16, 17, DUNKELGRAU); box(x - 8, y - 9, 16, 17, GRAU);
+      disc(x, y - 1, 6, SCHWARZ); disc(x, y - 1, 5, BRAUN); disc(x + d * 0.6, y - 1, 3.4 + Math.sin(t * 0.07) * 0.5, ROT); disc(x + d, y - 1, 1.6, zustand === 'ko' ? SCHWARZ : HELLROT); if (zustand !== 'ko') px(x + d, y - 1, GELB); return;
+    case 'knueppel':   // roter Joystick-Knauf auf dünnem Hals
+      disc(x, y - 1, r + 1.4, SCHWARZ); disc(x, y - 1, r + 0.4, ROT); disc(x - 2, y - 3, 1.6, HELLROT); rect(x + d * 2 - 2, y - 2, 2, 3, WEISS); rect(x + d * 2 + 1, y - 2, 2, 3, WEISS); px(x + d * 3 - 1, y - 1, SCHWARZ); px(x + d * 3 + 2, y - 1, SCHWARZ); return;
+    case 'monitor':
+      rect(x - 9, y - 9, 18, 16, SCHWARZ); rect(x - 8, y - 8, 16, 14, HELLGRAU); rect(x - 6, y - 6, 12, 9, BLAU); text(zustand === 'ko' ? '?' : ':', x - 4, y - 5, HELLBLAU); rect(x + 1, y + 1, 3, 1, HELLBLAU); return;
+  }
+  // Haare hinten
+  if (L.haar === 'zopf') { limb(x - d * 4, y - 3, x - d * (11 + w * 0.6), y + 6 + w, 2.6 * s, 1.2, SCHWARZ); limb(x - d * 4, y - 3, x - d * (10 + w * 0.6), y + 5 + w, 1.6 * s, 0.8, L.haarfarbe); }
+  if (L.haar === 'lang') { limb(x - d * 2, y - 1, x - d * 5, y + 12 + w * 0.4, 5 * s, 3 * s, SCHWARZ); limb(x - d * 2, y - 1, x - d * 5, y + 11 + w * 0.4, 4 * s, 2.2 * s, L.haarfarbe); }
+  disc(x, y, r + 1, kt >= 0 ? kt : L.haut); disc(x, y, r, L.haut);
+  if (L.haarfarbe !== undefined && L.haar !== 'glatze') {
+    for (let j = -r - 1; j <= r; j++) for (let i = -r - 1; i <= r + 1; i++) {
+      const vorn = i * d, ok = i * i + j * j <= (r + 0.6) ** 2;
+      if (ok && (j < -r * 0.38 || vorn < -r * 0.45) && !(j > r * 0.45)) px(x + i, y + j, L.haarfarbe);
+    }
+    if (L.haar === 'wuschel') for (const [a, b] of [[-3, -7], [0, -8], [3, -7], [-6, -4]]) rect(x + a * d * s, y + b * s, 2, 2, L.haarfarbe);
+    if (L.haar === 'dutt') { disc(x - d * 2, y - r - 2, 3.4, SCHWARZ); disc(x - d * 2, y - r - 2, 2.4, L.haarfarbe); }
+  } else if (L.haar === 'glatze') { px(x + d * 2, y - r + 1, WEISS); px(x + d, y - r + 1, WEISS); }
+  if (L.bart) { rect(x + (d > 0 ? 0 : -5), y + 3, 5, 3, L.bart); }
+  if (L.maske !== undefined) { rect(x - r, y + 1, r * 2, 4, L.maske); }
+  auge(); px(x + d * (r + 0.4), y + 1, DUNKLER[L.haut]);
+  if (zustand !== 'ko' && !L.bart && L.maske === undefined) rect(x + d * 3 - (d < 0 ? 1 : 0), y + 3.4, wut ? 2 : 3 - (d < 0 ? 1 : 0), 1, wut ? SCHWARZ : DUNKLER[L.haut]);
+  if (L.brille) { box(x + d * 1.6 - (d < 0 ? 2 : 1), y - 2, 5, 4, SCHWARZ); line(x, y - 1, x - d * 5, y - 1, SCHWARZ); }
+  if (L.band !== undefined) {
+    rect(x - r, y - 3.4 * s, r * 2 + 1, 2, L.band);
+    for (let i = 0; i < 8; i++) { const wy = Math.sin(t * 0.16 + i * 0.7) * (i * 0.28); rect(x - d * (r + i), y - 3 + wy + i * 0.3, 1, 2, L.band); rect(x - d * (r + i * 0.8), y - 2 + wy + i * 0.7, 1, 1, L.band); }
+  }
+  if (L.helm !== undefined) { limb(x - 4, y - 4, x + 4, y - 4, 4, 4, SCHWARZ); limb(x - 4, y - 4, x + 4, y - 4, 3, 3, L.helm); rect(x - 7, y - 3, 15, 2, L.helm); rect(x - 7, y - 1, 15, 1, SCHWARZ); }
+  if (L.muetze) {   // Weihnachtsmütze
+    poly([[x - r - 1, y - 3], [x + r + 1, y - 3], [x - d * 3, y - r - 9]], ROT); limb(x - d * 2, y - r - 7, x - d * (9 + w * 0.4), y - r - 2 + w, 2, 1, ROT);
+    rect(x - r - 1, y - 5, r * 2 + 3, 3, WEISS); disc(x - d * (10 + w * 0.4), y - r - 1 + w, 2, WEISS);
+  }
+}
+
+// Malt eine komplette Figur. waffe(q, vorn) darf Gegenstände in die Hand legen.
+function maleFigur(q, L, t = 0, zustand = '', waffe) {
+  const s = q.s, kt = L.kontur ?? SCHWARZ, d = q.dir;
+  maleArm(q, 'eH', 'hH', L, true); if (waffe) waffe(q, false);
+  maleBein(q, 'kH', 'fH', q.p[9], L, true);
+  const b = L.dick ? 1.75 : 1;
+  if (L.umhang !== undefined) { const w = Math.sin(t * 0.12) * 3; poly([[q.sch[0], q.sch[1] - 2], [q.sch[0] - d * 5, q.sch[1]], [q.huefte[0] - d * (13 + w), q.huefte[1] + 12], [q.huefte[0] - d * 2, q.huefte[1] + 6]], SCHWARZ); poly([[q.sch[0], q.sch[1] - 1], [q.sch[0] - d * 4, q.sch[1]], [q.huefte[0] - d * (12 + w), q.huefte[1] + 11], [q.huefte[0] - d * 2, q.huefte[1] + 5]], L.umhang); }
+  maleBein(q, 'kV', 'fV', q.p[7], L, false);
+  glied(q.huefte, q.sch, 4.6 * s * b, 5.2 * s * (L.dick ? 1.45 : 1), L.jacke, kt);
+  if (L.rock !== undefined) { const kx = (q.kV[0] + q.kH[0]) / 2, ky = Math.max(q.kV[1], q.kH[1]) - 2; poly([[q.huefte[0] - 5 * s, q.huefte[1] - 3], [q.huefte[0] + 5 * s, q.huefte[1] - 3], [Math.max(q.kV[0], q.kH[0]) + 4, ky], [Math.min(q.kV[0], q.kH[0]) - 4, ky]], L.rock); void kx; }
+  const m = [(q.huefte[0] + q.sch[0]) / 2, (q.huefte[1] + q.sch[1]) / 2];
+  if (L.brust) L.brust(q, m, d, t);
+  if (L.kragen !== undefined) { line(q.hals[0] + d * 2, q.hals[1] + 2, m[0] + d * 2, m[1] + 2, L.kragen); line(q.hals[0] + d * 1, q.hals[1] + 2, m[0] + d * 1, m[1] + 2, L.kragen); }
+  if (L.gurt !== undefined) {
+    const n = q.huefte, u = (q.p[0]) * RAD, gx = Math.cos(u) * 5 * s * b, gy = Math.sin(u) * 5 * s * b;
+    limb(n[0] - gx, n[1] - 2 - gy * d, n[0] + gx, n[1] - 2 + gy * d, 1, 1, L.gurt);
+    if (!L.dick) { line(n[0] + d * 2, n[1] - 1, n[0] + d * (3 + Math.sin(t * 0.13)), n[1] + 6, L.gurt); line(n[0] + d, n[1] - 1, n[0] + d * (Math.sin(t * 0.11)), n[1] + 5, L.gurt); }
+  }
+  if (L.handtuch) { limb(q.hals[0] - d * 2, q.hals[1] + 2, q.hals[0] - d * 6, q.hals[1] + 14, 2, 2.4, WEISS); rect(q.hals[0] - d * 6 - 2, q.hals[1] + 13, 5, 1, HELLBLAU); }
+  if (!L.kopfart) glied(q.hals, q.kopf, 2.2 * s, 2.2 * s, L.haut, -1);
+  maleKopf(q, L, t, zustand);
+  if (waffe) waffe(q, true, true);
+  maleArm(q, 'eV', 'hV', L, false); if (waffe) waffe(q, true, false);
+}
+
+// ── Aussehen des Helden ──
+const OLI = { s: 1.06, haut: HELLROT, haar: 'wuschel', haarfarbe: BRAUN, jacke: WEISS, aermel: WEISS, hose: WEISS, schuh: BLAU, gurt: ORANGE, kragen: HELLGRAU, band: ROT };
+function oliLook() {
+  const L = { ...OLI };
+  if (S.kostuem === 'tron') Object.assign(L, { jacke: SCHWARZ, aermel: BLAU, hose: SCHWARZ, schuh: TUERKIS, gurt: TUERKIS, band: TUERKIS, kontur: TUERKIS, kragen: TUERKIS, haut: HELLGRAU, handschuh: TUERKIS, lang: true });
+  if (S.kostuem === 'maurer') Object.assign(L, { jacke: BLAU, hose: BLAU, aermel: HELLGRAU, schuh: BRAUN, gurt: BRAUN, helm: GELB, band: undefined, kragen: HELLBLAU });
+  if (TAG.xmas && S.kostuem !== 'maurer') { L.muetze = true; L.band = undefined; }
+  if (TAG.handtuch) L.handtuch = true;
+  return L;
+}
+
+// ─── Eingabe ─────────────────────────────────────────────────────────────────
+// Tastatur, Gamepad (auch der Ein-Knopf-Joystick am USB-Adapter) und Touch landen in denselben acht Bits.
+const E = {
+  halten: {}, neu: {}, touch: {}, pad: {}, tipp: [], text: '',
+  BELEGUNG: { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', KeyX: 'P', KeyJ: 'P', KeyC: 'K', KeyK: 'K', KeyV: 'B', KeyL: 'B', Space: 'F', Enter: 'start', NumpadEnter: 'start', Escape: 'esc', KeyP: 'pause' },
+  init() {
+    addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const a = this.BELEGUNG[e.code] || this.BELEGUNG[e.key];
+      if (a || e.key === 'Backspace' || e.key === "'" || e.key === '/') e.preventDefault();
+      if (!e.repeat && a) { this.halten[a] = 1; this.neu[a] = 1; }
+      if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') this.tipp.push(e.key);
+      Ton.init();
+    });
+    addEventListener('keyup', (e) => { const a = this.BELEGUNG[e.code] || this.BELEGUNG[e.key]; if (a) this.halten[a] = 0; });
+    addEventListener('blur', () => { this.halten = {}; this.touch = {}; if (szene && szene.fokusWeg) szene.fokusWeg(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && szene && szene.fokusWeg) szene.fokusWeg(); });
+  },
+  // einmal pro 1/50 s
+  lies() {
+    const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null;
+    if (gp) {
+      const b = (i) => gp.buttons[i] && gp.buttons[i].pressed, [x = 0, y = 0] = gp.axes, einKnopf = gp.buttons.length <= 2;
+      const n = { l: x < -0.45 || b(14), r: x > 0.45 || b(15), u: y < -0.5 || b(12), d: y > 0.5 || b(13), K: !einKnopf && b(0), P: !einKnopf && (b(2) || b(1)), B: b(3) || b(5), F: einKnopf ? b(0) || b(1) : b(4), start: b(9), esc: b(8) };
+      for (const k in n) if (n[k] && !this.pad[k]) this.neu[k] = 1;
+      this.pad = n;
+    }
+  },
+  h(k) { return !!(this.halten[k] || this.touch[k] || this.pad[k]); },     // gehalten
+  n(k) { return !!this.neu[k]; },                                           // gerade gedrückt
+  weiter() { return this.n('start') || this.n('F') || this.n('K') || this.n('P') || this.n('klick'); },
+  ende() { this.neu = {}; this.tipp.length = 0; },
+};
+
+// ─── Kampfsystem ─────────────────────────────────────────────────────────────
+// 16 Techniken, eine pro Farbe. w = Ausholen, a = trifft, r = Rückzug (alles in 1/50 s),
+// h = Höhe (H hoch, M mitte, L tief), tip = womit getroffen wird. Punkte sind Zweierpotenzen, natürlich.
+const ZUEGE = {
+  gerade:     { n: 'GERADE', hol: 'hol', p: 'gerade', w: 3, a: 4, r: 6, dmg: 7, h: 'M', tip: 'hV', pts: 64 },
+  hoch:       { n: 'KINNHAKEN', hol: 'hol', p: 'hoch', w: 4, a: 4, r: 7, dmg: 8, h: 'H', tip: 'hV', pts: 64 },
+  ruecken:    { n: 'RÜCKHAND', hol: 'gerade', p: 'ruecken', w: 6, a: 4, r: 8, dmg: 10, h: 'H', tip: 'hH', pts: 128 },
+  hockschlag: { n: 'KNIESCHEIBEN-PING', hol: 'hockhol', p: 'hockschlag', w: 3, a: 4, r: 6, dmg: 6, h: 'M', tip: 'hV', pts: 64 },
+  aufwaerts:  { n: 'STACK OVERFLOW', hol: 'hockhol', p: 'aufwaerts', w: 6, a: 6, r: 12, dmg: 14, h: 'H', tip: 'hV', pts: 256, vx: 1.6, schwer: true },
+  luftschlag: { n: 'LUFTPOST', hol: 'sprung', p: 'luftschlag', w: 3, a: 9, r: 4, dmg: 9, h: 'H', tip: 'hV', pts: 128, luft: true },
+  hammer:     { n: 'RESET-HAMMER', hol: 'wurfHol', p: 'hammer', w: 5, a: 10, r: 4, dmg: 11, h: 'H', tip: 'hV', pts: 128, luft: true },
+  tritt:      { n: 'KICKSTART', hol: 'trittHol', p: 'tritt', w: 5, a: 5, r: 9, dmg: 10, h: 'M', tip: 'fV', pts: 128 },
+  trittHoch:  { n: 'HIGH-BYTE-KICK', hol: 'trittHol', p: 'trittHoch', w: 6, a: 5, r: 10, dmg: 11, h: 'H', tip: 'fV', pts: 128 },
+  dreh:       { n: 'ROL-KICK', hol: 'dreh1', p: 'dreh', w: 11, a: 6, r: 12, dmg: 17, h: 'H', tip: 'fV', pts: 256, schwer: true, dreh: true, vx: 0.9 },
+  feger:      { n: 'LOW-BYTE-FEGER', hol: 'hock', p: 'feger', w: 6, a: 5, r: 10, dmg: 9, h: 'L', tip: 'fV', pts: 128 },
+  rutsch:     { n: 'SCROLL-GRÄTSCHE', hol: 'hock', p: 'rutsch', w: 5, a: 14, r: 12, dmg: 12, h: 'L', tip: 'fV', pts: 256, vx: 3.4, schwer: true },
+  lufttritt:  { n: 'FLUGMODUS', hol: 'sprung', p: 'lufttritt', w: 3, a: 14, r: 3, dmg: 12, h: 'H', tip: 'fV', pts: 128, luft: true },
+  luftrueck:  { n: 'RETURN WITHOUT GOSUB', hol: 'sprung', p: 'luftrueck', w: 3, a: 12, r: 3, dmg: 13, h: 'H', tip: 'fH', pts: 256, luft: true },
+  sturz:      { n: 'HEAD-CRASH', hol: 'sprung', p: 'sturz', w: 3, a: 22, r: 3, dmg: 13, h: 'H', tip: 'fV', pts: 256, luft: true, sturz: true },
+  brot:       { n: 'LAIB-WURF', hol: 'wurfHol', p: 'wurf', w: 12, a: 3, r: 14, dmg: 0, h: 'M', tip: null, pts: 512, wirf: 'brot' },
+};
+const LAUTMALEREI = { treffer: ['ZACK!', 'BONK!', 'KLATSCH!', 'PLING!', 'PEEK!', 'POKE!'], schwer: ['WUMMS!', 'KRACH!', 'GOTO BODEN!', 'BUMM!', 'SYS!'], block: ['KLONK', 'NÖ.', 'DENIED', 'ACCESS DENIED'] };
+
+class Kaempfer {
+  constructor(look, x, dir, def = null) {
+    Object.assign(this, { look, x, y: 0, dir, def, vx: 0, vy: 0, hp: 100, st: 'frei', t: 0, uhr: irnd(100), schutz: 0, turbo: 0, zug: null, traf: false, cur: [...POSE.steh], ziel: POSE.steh, serie: 0, nap: 0, dmgF: 1, hocke: false, tempo: def ? def.ki.tempo : 1.7 });
+    this.neuesSkelett();
+  }
+  neuesSkelett() { this.sk = skelett(this.cur, this.look, this.x, FLOOR - this.y, this.dir * (this.dreht ? -1 : 1), this.y > 0.5 || this.schwebt); }
+  get amBoden() { return this.y <= 0; }
+  get kannHandeln() { return this.st === 'frei' || this.st === 'luft'; }
+  get trifftGerade() { return this.st === 'zug' && this.t >= this.zug.w && this.t < this.zug.w + this.zug.a; }
+  setze(st) { this.st = st; this.t = 0; }
+  mach(name, k) {
+    const z = typeof name === 'string' ? (this.def && this.def.zuege && this.def.zuege[name]) || ZUEGE[name] : name;
+    this.zug = z; this.zugName = name; this.traf = false; this.setze('zug'); this.nap = 0;
+    if (z.start) z.start(this, k); else if (!z.leise) { Ton.fxAb('luft'); if (z.dmg >= 12) Ton.schrei(this.def ? this.def.stimme || 0.75 : 1); }
+  }
+  // c: Steuerung dieses Bildes, k: der Kampf
+  schritt(c, k) {
+    this.t++; this.uhr++; if (this.schutz > 0) this.schutz--;
+    const g = this.kannHandeln ? k.gegenueber(this) : null; let lp = 0.45;
+    this.dreht = false; this.schwebt = false;
+    if (this.st === 'frei') {
+      if (g && Math.abs(g.x - this.x) > 4) this.dir = g.x > this.x ? 1 : -1;
+      const v = this.dir > 0 ? c.r : c.l, z = this.dir > 0 ? c.l : c.r;
+      this.hocke = !!c.d; this.vx = 0; this.ziel = POSE.steh;
+      if (c.zug) { this.mach(c.zug, k); }
+      else if (c.u) { this.vy = 5.1; this.vx = (v ? 1 : z ? -1 : 0) * this.dir * 2.1; this.y = 0.6; this.setze('luft'); this.hocke = false; Ton.fxAb('sprung'); }
+      else if (c.d) this.ziel = POSE.hock;
+      else if (v || z) { this.vx = this.dir * (v ? this.tempo : -this.tempo * 0.85); this.ziel = (this.uhr >> 3) & 1 ? POSE.geh1 : POSE.geh2; lp = 0.3; if (this.uhr % 16 === 0) Ton.fxAb('schritt'); }
+      else { this.ziel = [...POSE.steh]; const w = Math.sin(this.uhr * 0.12) * 5; this.ziel[2] += w; this.ziel[4] -= w; }
+      if (c.d || v || z || c.u || c.zug) this.nap = 0; else if (++this.nap > 450 && !this.def) this.ziel = (this.uhr >> 4) & 1 ? POSE.essen : POSE.ruhe;
+    } else if (this.st === 'luft') { this.ziel = this.vy > 0 ? POSE.sprung : POSE.fall; if (c.zug) this.mach(c.zug, k); }
+    if (this.st === 'zug') {
+      const z = this.zug, T = this.t;
+      if (z.lauf) z.lauf(this, k, T);
+      else {
+        this.ziel = POSE[T < z.w ? z.hol : T < z.w + z.a ? z.p : this.amBoden ? (z.h === 'L' || z.p === 'hockschlag' ? 'hock' : 'steh') : 'fall'];
+        lp = T < z.w + z.a ? 0.72 : 0.35;
+        if (z.dreh && T > 2 && T < z.w) this.dreht = true;
+        if (z.vx && T >= z.w - 2 && T < z.w + z.a) this.vx = this.dir * z.vx; else if (this.amBoden && !z.luft) this.vx = 0;
+        if (z.sturz && T === z.w) { this.vy = -3.4; this.vx = this.dir * 2.6; }
+        if (z.wirf && T === z.w) k.wirf(this, z.wirf, z);
+      }
+      if (z.lp) lp = z.lp;
+      if (T >= z.w + z.a + z.r) { this.zug = null; this.setze(this.amBoden ? 'frei' : 'luft'); }
+    } else if (this.st === 'treffer') { this.vx *= 0.86; if (this.t > 15) this.setze(this.amBoden ? 'frei' : 'luft'); }
+    else if (this.st === 'liegt') { this.ziel = this.t > 34 ? POSE.hock : POSE.ko; this.vx *= 0.93; if (this.t > 44) { this.setze('frei'); this.schutz = 26; } }
+    else if (this.st === 'ko') { this.ziel = POSE.ko; this.vx *= 0.94; lp = 0.25; }
+    else if (this.st === 'sieg') { this.ziel = (this.t >> 3) & 1 ? POSE.sieg : POSE.steh; this.vx = 0; lp = 0.3; }
+    else if (this.st === 'benommen') { this.ziel = [...POSE.benommen]; this.ziel[0] += Math.sin(this.uhr * 0.2) * 8; this.vx = 0; if (this.t > (this.dauer || 80)) this.setze('frei'); }
+
+    // Physik: ein bisschen Newton, ein bisschen Bruchrechnung
+    this.x = clamp(this.x + this.vx, 14, IW - 14);
+    if (this.y > 0 || this.vy > 0) {
+      this.y += this.vy; this.vy -= 0.29;
+      if (this.y <= 0) {
+        this.y = 0; this.vy = 0; Ton.fxAb('landen'); k.staub(this.x);
+        if (this.st === 'luft' || (this.st === 'zug' && this.zug.luft)) { this.zug = null; this.setze('frei'); this.vx = 0; }
+      }
+    }
+    for (let i = 0; i < 10; i++) this.cur[i] += (this.ziel[i] - this.cur[i]) * lp;
+    this.neuesSkelett();
+  }
+  // Punkte, an denen dieser Kämpfer gerade weh tut
+  spitzen() {
+    if (!this.trifftGerade || this.traf) return [];
+    const z = this.zug, q = this.sk; if (z.spitzen) return z.spitzen(this);
+    if (!z.tip) return [];
+    const out = [[q[z.tip][0], q[z.tip][1], 4.5]];
+    const wl = this.def && this.def.waffe && z.tip === 'hV' ? this.def.waffe.reich(this) : 0;
+    if (wl) { const v = vek(this.def.waffe.winkel ? this.def.waffe.winkel(this) : this.cur[3], 1); for (let r = 7; r <= wl; r += 7) out.push([q.hV[0] + v[0] * r * q.dir, q.hV[1] + v[1] * r, 4]); }
+    return out;
+  }
+  // Trifft ein Kreis diesen Körper?
+  beruehrt(x, y, r) {
+    const q = this.sk, L = this.look, kap = (a, b, R) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < R + r; };
+    return kap(q.kopf, q.kopf, q.r + 1) || kap(q.huefte, q.sch, L.dick ? 10 : 6) || kap(q.huefte, q.kV, 4) || (this.zug && this.zug.tip === 'fV' ? false : kap(q.kV, q.fV, 3.5)) || kap(q.kH, q.fH, 3.5);
+  }
+  male() {
+    if (this.schutz > 0 && this.st !== 'treffer' && (this.schutz >> 1) & 1) return;
+    const z = this.st === 'ko' || this.st === 'liegt' ? 'ko' : this.st === 'treffer' || this.st === 'benommen' ? 'getroffen' : '';
+    maleFigur(this.sk, this.look, this.uhr, z, this.def && this.def.waffe ? (q, v, hinten) => this.def.waffe.male(this, q, v, hinten) : this.waffe);
+    if (this.st === 'benommen') for (let i = 0; i < 3; i++) { const a = this.uhr * 0.12 + i * 2.1; text('*', this.sk.kopf[0] + Math.cos(a) * 11 - 4, this.sk.kopf[1] - 13 + Math.sin(a) * 3, GELB); }
+    if (!this.def && this.nap > 450) bild(BILD.brot, this.sk.hV[0] - 3, this.sk.hV[1] - 5, this.dir < 0);
+  }
+}
+
+class Kampf {
+  constructor(gegner, buehne, opt = {}) {
+    this.def = gegner; this.buehne = buehne; this.t = 0; this.zeit = 0; this.stop = 0; this.wackeln = 0; this.wurf = []; this.fx = []; this.worte = []; this.blase = null;
+    this.p = new Kaempfer(oliLook(), 84, 1); this.p.turbo = opt.turbo || 0;
+    this.e = new Kaempfer({ ...gegner.look }, 236, -1, gegner); this.ki = new KI(this.e, this);
+    this.hoehen = { H: 0, M: 0, L: 0 }; this.frieden = 0; this.phase = 'bereit'; this.perfekt = true; this.verlauf = []; this.sieger = null;
+    this.stufe = S.loop * 0.35 + S.stage * 0.03;
+    this.e.dmgF = gegner.ki.kraft * (1 + S.loop * 0.25); this.p.dmgF = (S.stark ? 2 : 1) / (1 + S.loop * 0.12);
+  }
+  gegenueber(f) { return f === this.p ? this.e : this.p; }
+  sag(s, d = 110) { this.blase = { s, t: d, wer: this.e }; }
+  staub(x) { for (let i = 0; i < 4; i++) this.fx.push({ x: x + rnd(12) - 6, y: FLOOR - 1, vx: rnd(1.6) - 0.8, vy: -rnd(0.8), c: HELLGRAU, t: 10 + irnd(6), g: 0.03 }); }
+  funken(x, y, c, n, v = 2.4) { for (let i = 0; i < n; i++) { const a = rnd(6.28), g = rnd(v) + 0.5; this.fx.push({ x, y, vx: Math.cos(a) * g, vy: Math.sin(a) * g - 0.6, c: pick(c), t: 10 + irnd(14), g: 0.12 }); } }
+  wort(s, x, y, c) { this.worte.push({ s, x: clamp(x - s.length * 4, 2, IW - s.length * 8 - 2), y, c, t: 34 }); }
+  punkte(n) {
+    S.score += n; if (S.score > S.hi) S.hi = S.score;
+    while (S.nextLife < LEBEN_BEI.length && S.score >= LEBEN_BEI[S.nextLife]) { S.nextLife++; S.lives++; Ton.fxAb('leben'); this.wort(LEBEN_BEI[S.nextLife - 1] === 64738 ? 'SYS 64738: +1 LEBEN' : '+1 LEBEN', 160, 60, HELLGRUEN); }
+  }
+  wirf(f, art, z = {}) {
+    const q = f.sk, d = f.dir, A = WURFARTEN[art], h = z.hoehe !== undefined ? z.hoehe : -q.hV[1] + FLOOR;
+    this.wurf.push({ art, A, x: f.x + d * 14, y: h, x0: f.x, y0: h, vx: d * (z.v || A.v), vy: z.vy || 0, d, von: f, t: 0, dmg: A.dmg * f.dmgF, h: z.hs || (h > 42 ? 'H' : h > 18 ? 'M' : 'L') });
+    Ton.fxAb(A.ton || 'wurf');
+  }
+  triff(von, auf, dmg, h, x, y, z = {}) {
+    if (auf.schutz > 0 || auf.st === 'ko' || auf.st === 'liegt' || this.phase !== 'kampf') return false;
+    if (h === 'H' && auf.hocke && auf.st === 'frei') return false;       // geduckt: geht drüber
+    if (h === 'L' && auf.y > 6) return false;                            // gesprungen: geht drunter
+    if (auf.def && auf.kannHandeln && auf.def.blockt && auf.def.blockt(auf, h, this)) {
+      Ton.fxAb('block'); this.funken(x, y, [WEISS, HELLGRAU], 5); this.wort(pick(LAUTMALEREI.block), x, y - 20, HELLGRAU); von.vx = -von.dir * 1.5; this.stop = 3; return true;
+    }
+    const schwer = z.schwer || auf.y > 4 || auf.hp - dmg <= 0;
+    auf.hp = Math.max(0, auf.hp - dmg); auf.serie++; auf.zug = null; auf.hocke = false; auf.nap = 0;
+    if (auf === this.p) { this.perfekt = false; auf.turbo = Math.min(100, auf.turbo + dmg * 0.8); } else { this.p.turbo = Math.min(100, this.p.turbo + dmg * 0.75); this.hoehen[h]++; this.punkte(z.pts || 64); }
+    const d = von.x <= auf.x ? 1 : -1;
+    auf.vx = d * (schwer ? 3 : 2.2); this.stop = schwer ? 7 : 4;
+    Ton.fxAb(schwer ? 'schwer' : 'treffer', dmg > 9 ? 1.2 : 1);
+    this.funken(x, y, auf === this.p ? [GELB, WEISS, HELLROT] : [GELB, WEISS, TUERKIS], schwer ? 14 : 7);
+    if (schwer) this.wackeln = 8;
+    if (schwer || Ton.psst || !Ton.an || rnd() < 0.3) this.wort(pick(LAUTMALEREI[schwer ? 'schwer' : 'treffer']), x, y - 22, schwer ? GELB : WEISS);
+    if (auf.hp <= 0) {
+      if (auf === this.p && S.endlos && S.lives < 1) S.lives = 1;
+      auf.setze('ko'); auf.vy = 3.4; auf.y = 1; auf.vx = d * 2.6; this.phase = 'ko'; this.t = 0; this.stop = 16; this.wurf.length = 0; Ton.fxAb('ko'); Ton.stille(); this.sieger = von.def ? this.e : this.p;
+    } else if (schwer) { auf.setze('liegt'); if (auf.y <= 0) { auf.vy = 2.2; auf.y = 0.5; } auf.schutz = 40; }
+    else { auf.setze('treffer'); auf.ziel = POSE[h === 'L' ? 'getroffenTief' : 'getroffen']; auf.schutz = auf === this.p ? 22 : 9; }
+    if (auf.def) this.ki.getroffen(schwer);
+    return true;
+  }
+  // Steuerung in Technik übersetzen
+  spielerZug() {
+    const p = this.p, c = { l: E.h('l'), r: E.h('r'), u: E.h('u'), d: E.h('d') }, v = p.dir > 0 ? c.r : c.l, z = p.dir > 0 ? c.l : c.r, F = E.h('F');
+    let P = E.n('P'), K = E.n('K'), n = null; const Fn = E.n('F') || (F && E.n('u') && p.st === 'frei');
+    if (!p.kannHandeln) { if (P) this.puffer = ['P', 7]; else if (K) this.puffer = ['K', 7]; }
+    else if (this.puffer && this.puffer[1] > 0 && !P && !K) { if (this.puffer[0] === 'P') P = true; else K = true; this.puffer = null; }
+    if (this.puffer && --this.puffer[1] <= 0) this.puffer = null;
+    if (F) c.u = false;
+    if (p.st === 'luft') { if (P) n = c.d ? 'hammer' : 'luftschlag'; else if (K || Fn) n = c.d ? 'sturz' : z ? 'luftrueck' : 'lufttritt'; }
+    else if (E.n('B') || (P && E.n('K'))) { if (p.turbo >= 100) { n = 'brot'; p.turbo = 0; } else if (E.n('B')) { this.wort('?OUT OF BROT ERROR', p.x, 70, GRAU); Ton.fxAb('fehler'); } }
+    else if (Fn) n = E.h('u') ? 'trittHoch' : c.d ? 'feger' : v ? 'tritt' : z ? 'dreh' : 'gerade';
+    else if (P) n = c.d && v ? 'aufwaerts' : c.d ? 'hockschlag' : v ? 'hoch' : z ? 'ruecken' : 'gerade';
+    else if (K) n = c.d && v ? 'rutsch' : c.d ? 'feger' : v ? 'trittHoch' : z ? 'dreh' : 'tritt';
+    if (n && p.kannHandeln) { c.zug = n; this.frieden = 0; this.angriffe = (this.angriffe || 0) + 1; this.verlauf.push([this.zeit, n]); if (this.verlauf.length > 20) this.verlauf.shift(); }
+    return c;
+  }
+  schritt() {
+    for (const f of this.fx) { f.x += f.vx; f.y += f.vy; f.vy += f.g; f.t--; } this.fx = this.fx.filter((f) => f.t > 0);
+    for (const w of this.worte) { w.y -= 0.5; w.t--; } this.worte = this.worte.filter((w) => w.t > 0);
+    if (this.blase && --this.blase.t <= 0) this.blase = null;
+    if (this.wackeln > 0) this.wackeln--;
+    if (this.stop > 0) { this.stop--; if (E.n('P')) this.puffer = ['P', 7]; if (E.n('K')) this.puffer = ['K', 7]; return; }
+    this.t++; if (this.phase === 'ko' && this.t < 50 && this.t & 1) return;    // Zeitlupe
+    const { p, e } = this, aktiv = this.phase === 'kampf'; if (aktiv) { this.zeit++; this.frieden++; }
+    p.schritt(aktiv ? this.spielerZug() : {}, this);
+    e.schritt(aktiv ? this.ki.schritt() : {}, this);
+    if (p.amBoden && e.amBoden && p.st !== 'ko' && e.st !== 'ko' && p.st !== 'liegt' && e.st !== 'liegt') {
+      const mind = e.look.dick ? 24 : 19, d = e.x - p.x, u = mind - Math.abs(d);
+      if (u > 0) { const s = d >= 0 ? 1 : -1; p.x = clamp(p.x - s * u / 2, 14, IW - 14); e.x = clamp(e.x + s * u / 2, 14, IW - 14); if (Math.abs(e.x - p.x) < mind) { if (p.x <= 14.5 || p.x >= IW - 14.5) e.x = p.x + s * mind; else p.x = e.x - s * mind; } p.neuesSkelett(); e.neuesSkelett(); }
+    }
+    for (const [a, b] of [[p, e], [e, p]]) for (const [x, y, r] of a.spitzen()) if (b.beruehrt(x, y, r)) { if (this.triff(a, b, a.zug.dmg * a.dmgF, a.zug.h, x, y, a.zug)) { a.traf = true; break; } }
+    // Wurfgeschosse: fliegen, werden weggehauen oder treffen
+    for (const w of this.wurf) {
+      w.t++; if (w.A.bahn) w.A.bahn(w, this); else { w.x += w.vx; w.y += w.vy; }
+      const ziel = w.von === p ? e : p, sy = FLOOR - w.y;
+      if (w.von === e) for (const [x, y, r] of p.spitzen()) if (Math.hypot(x - w.x, y - sy) < r + w.A.r + 3) { w.weg = true; Ton.fxAb('peng'); this.punkte(32); this.funken(w.x, sy, [WEISS, GELB, TUERKIS], 8); this.wort('+32', w.x, sy - 8, WEISS); break; }
+      if (!w.weg && ziel.beruehrt(w.x, sy, w.A.r)) { if (this.triff({ x: w.x - w.vx * 3, dir: w.d, def: w.von.def, vx: 0 }, ziel, w.dmg, w.h, w.x, sy, { pts: 512, schwer: w.A.schwer })) w.weg = true; }
+      if (w.x < -20 || w.x > IW + 20 || w.y < -4 || w.t > 260) w.weg = true;
+    }
+    this.wurf = this.wurf.filter((w) => !w.weg);
+  }
+  male() {
+    const s = this.wackeln > 0 ? this.wackeln / 2 : 0;
+    bildInnen(irnd(2 * s + 1) - s, irnd(s + 1) - s / 2);
+    this.buehne.male(this);
+    for (const f of [this.e, this.p]) { const b = 13 - Math.min(8, f.y / 7); for (let i = -b; i <= b; i++) for (let j = -1; j <= 1; j++) if ((i + j) & 1 && Math.abs(i) < b - Math.abs(j) * 3) px(f.x + i, FLOOR + j, SCHWARZ); }
+    if (this.p.trifftGerade || this.p.st === 'liegt') { this.e.male(); this.p.male(); } else { this.p.male(); this.e.male(); }
+    for (const w of this.wurf) w.A.male(w, w.x, FLOOR - w.y);
+    for (const f of this.fx) rect(f.x, f.y, f.t > 8 ? 2 : 1, f.t > 8 ? 2 : 1, f.c);
+    if (this.buehne.davor) this.buehne.davor(this);
+    for (const w of this.worte) schatten(w.s, w.x, w.y, w.t > 6 ? w.c : GRAU);
+    if (this.blase) this.maleBlase();
+    bildInnen(); this.maleAnzeige();
+  }
+  maleBlase() {
+    const z = umbruch(gross(this.blase.s), 24), b = Math.max(...z.map((s) => s.length)) * 8 + 10, h = z.length * 9 + 7, x = clamp(this.e.x - b / 2, 4, IW - b - 4), y = Math.max(16, this.e.sk.kopf[1] - 22 - h);
+    rect(x + 1, y - 1, b - 2, h + 2, SCHWARZ); rect(x - 1, y + 1, b + 2, h - 2, SCHWARZ); rect(x, y, b, h, WEISS);
+    const tx = clamp(this.e.x, x + 8, x + b - 8); poly([[tx - 4, y + h - 1], [tx + 4, y + h - 1], [tx, y + h + 6]], WEISS);
+    z.forEach((s, i) => text(s, x + 5, y + 4 + i * 9, SCHWARZ));
+  }
+  maleAnzeige() {
+    rect(0, 176, IW, 24, SCHWARZ);
+    schatten('1UP', 4, 3, HELLROT); schatten(String(S.score).padStart(6, '0'), 32, 3, WEISS);
+    schatten('HI ' + String(S.hi).padStart(6, '0'), 124, 3, GELB);
+    if (S.endlos) schatten('BROT ♥', 250, 3, WEISS); else for (let i = 0; i < Math.min(5, S.lives); i++) bild(BILD.brot, 302 - i * 15, 3);
+    const bal = (f, x, rechts) => {
+      f.hpA = f.hpA === undefined ? f.hp : f.hpA + clamp(f.hp - f.hpA, -0.7, 0.7);
+      const w = 124, v = Math.round((f.hp / 100) * w), a = Math.round((f.hpA / 100) * w), c = f.hp > 50 ? GRUEN : f.hp > 25 ? GELB : ROT;
+      rect(x - 1, 188, w + 2, 9, DUNKELGRAU); rect(x, 189, w, 7, BRAUN); rect(rechts ? x : x + w - a, 189, a, 7, WEISS); rect(rechts ? x : x + w - v, 189, v, 7, c); rect(rechts ? x : x + w - v, 189, v, 2, c === GRUEN ? HELLGRUEN : c === GELB ? WEISS : HELLROT);
+    };
+    text('OLI', 6, 178, WEISS); text(this.def.name, IW - 6 - this.def.name.length * 8, 178, WEISS);
+    bal(this.p, 6, false); bal(this.e, IW - 130, true);
+    text('KO', 152, 188, (this.p.hp < 25 || this.e.hp < 25) && (this.zeit >> 4) & 1 ? GELB : ROT);
+    const voll = this.p.turbo >= 100; box(36, 179, 62, 6, voll ? (this.zeit >> 3) & 1 ? WEISS : GELB : DUNKELGRAU); rect(37, 180, 60 * this.p.turbo / 100, 4, voll ? GELB : ORANGE);
+    if (voll) text('BROT!', 102, 178, (this.zeit >> 3) & 1 ? GELB : ORANGE); 
+  }
+}
+
+// ─── Die elf Meister ─────────────────────────────────────────────────────────
+const WURFARTEN = {
+  brot: { v: 4.6, r: 11, dmg: 30, schwer: true, male: (w, x, y) => { bild(BILD.brot, x - 12, y - 8 + Math.sin(w.t * 0.4) * 2, w.d < 0, 2); } },
+  diskette: { v: 2.7, r: 4, dmg: 8, male: (w, x, y) => bild(BILD.diskette, x - 5, y - 5 + ((w.t >> 2) & 1), (w.t >> 2) & 1) },
+  luefter: { v: 1.5, r: 4, dmg: 8, bahn: (w) => { w.x += w.vx; w.y = w.y0 + Math.sin(w.t * 0.055 + w.von.uhr * 0) * 17 - w.t * 0.12; w.h = w.y > 42 ? 'H' : w.y > 14 ? 'M' : 'L'; }, male: (w, x, y) => { bild(BILD.luefter, x - 5, y - 5, (w.t >> 1) & 1); } },
+  piep: { v: 2.4, r: 5, dmg: 8, ton: 'beep', male: (w, x, y) => { for (let i = 0; i < 3; i++) { const b = 3 + i * 3; for (let a = -b; a <= b; a++) px(x - w.d * i * 4 + w.d * (b - Math.abs(a)) * 0.6, y + a, i ? HELLBLAU : TUERKIS); } } },
+  laser: { v: 5, r: 3, dmg: 9, ton: 'laser', male: (w, x, y) => { rect(x - 9, y - 1, 18, 3, ROT); rect(x - 8, y, 16, 1, GELB); } },
+  bit: { v: 2.2, r: 5, dmg: 8, ton: 'beep', male: (w, x, y) => { const c = (w.t >> 3) & 1 ? TUERKIS : HELLBLAU; poly([[x, y - 7], [x + 6, y], [x, y + 7], [x - 6, y]], c); line(x, y - 6, x, y + 6, WEISS); text((w.t >> 3) & 1 ? '1' : '0', x - 4, y - 3, SCHWARZ); } },
+};
+const L = (o) => ({ s: 1.06, haut: HELLROT, haarfarbe: SCHWARZ, jacke: ROT, aermel: ROT, hose: SCHWARZ, schuh: SCHWARZ, kontur: SCHWARZ, ...o });
+const stock = (a, w, l0, l1, d, c, r = 1.2) => { const v = vek(w, 1), A = [a[0] - v[0] * l0 * d, a[1] - v[1] * l0], B = [a[0] + v[0] * l1 * d, a[1] + v[1] * l1]; limb(A[0], A[1], B[0], B[1], r + 1, r + 1, SCHWARZ); limb(A[0], A[1], B[0], B[1], r, r, c); return B; };
+const Z = (o) => ({ hol: 'hol', p: 'gerade', w: 12, a: 5, r: 14, dmg: 9, h: 'M', tip: 'hV', ...o });
+const wurfZug = (art, hoehe, o = {}) => Z({ hol: 'wurfHol', p: 'wurf', w: 15, a: 3, r: 16, dmg: 0, tip: null, wirf: art, hoehe, ...o });
+const nah = [['gerade', 3], ['tritt', 2], ['feger', 1]];
+
+// ki: takt = Bilder zwischen Entscheidungen, mut = Angriffslust, wach = Ausweichen, dist = Lieblingsabstand
+const GEGNER = [
+  { id: 'sid', name: 'SUMO-SID', titel: 'DER SOUNDCHIP', waffe: null, stimme: 0.5, buehne: 'zimmer', musik: 'kampf1',
+    daten: ['WAFFE: BAUCH', 'STIMMEN: 3', 'FILTER: UNDICHT'], spruch: 'ICH HABE DREI STIMMEN. UND ALLE DREI SAGEN: AUA FÜR DICH.', sieg: 'DAS WAR DEIN AUSKLANG.', ende: 'GERÄUSCH... KANAL... AUS.',
+    look: L({ s: 1.12, dick: true, haar: 'dutt', jacke: HELLROT, aermel: HELLROT, hose: LILA, schuh: HELLROT, gurt: GELB, brust: (q, m, d) => { rect(m[0] - 8, m[1] - 3, 16, 8, SCHWARZ); for (let i = 0; i < 4; i++) { rect(m[0] - 7 + i * 4, m[1] - 5, 2, 2, HELLGRAU); rect(m[0] - 7 + i * 4, m[1] + 5, 2, 2, HELLGRAU); } rect(m[0] - 5, m[1], 3, 1, WEISS); rect(m[0] - 1, m[1], 3, 1, WEISS); rect(m[0] + 3, m[1], 2, 1, WEISS); void d; } }),
+    ki: { takt: 24, mut: 0.42, wach: 0.05, dist: 34, tempo: 0.85, kraft: 0.8 }, nah: [['gerade', 3], ['hoch', 2], ['tritt', 1]],
+    zuege: { bauch: { w: 22, a: 62, r: 34, dmg: 13, h: 'H', schwer: true, lp: 0.3, leise: true,
+      lauf(f, k, T) { if (T < 22) { f.ziel = POSE.hock; f.vx = 0; } else if (T < 84) { if (T === 22) { Ton.schrei(0.5); f.vx = f.dir * 4.2; f.vy = 3.3; f.y = 14; } f.vy = Math.max(f.vy, -0.35); f.y = Math.max(f.y, 20); f.ziel = POSE.flug; f.schwebt = true; if (f.x < 16 || f.x > IW - 16) f.t = 84; } else { if (f.y > 0) { f.ziel = POSE.fall; f.vx *= 0.8; } else { f.ziel = POSE.benommen; f.vx = 0; } } },
+      spitzen: (f) => [[f.sk.kopf[0], f.sk.kopf[1], 8], [f.sk.huefte[0], f.sk.huefte[1], 8]] } },
+    spezial: (f, k, d) => (d > 90 && rnd() < 0.5 ? 'bauch' : null) },
+
+  { id: 'disketta', name: 'DISKETTA', titel: 'HERRIN DER 170 KB', stimme: 1.3, buehne: 'tempel', musik: 'kampf2',
+    daten: ['WAFFE: 5,25-ZOLL-SCHEIBEN', 'SPUREN: 35', 'LAUNE: SCHREIBGESCHÜTZT'], spruch: 'ICH HABE EINE LOCHZANGE UND ICH WEISS SIE ZU BENUTZEN.', sieg: 'FILE NOT FOUND: DEINE CHANCE.', ende: '21, READ ERROR, 18, 00',
+    look: L({ haar: 'zopf', haarfarbe: LILA, jacke: LILA, aermel: LILA, hose: DUNKELGRAU, schuh: WEISS, gurt: TUERKIS, kragen: TUERKIS }),
+    ki: { takt: 20, mut: 0.45, wach: 0.15, dist: 120, tempo: 1.3, kraft: 0.62 }, nah: [['gerade', 2], ['trittHoch', 2], ['feger', 1]],
+    zuege: { dH: wurfZug('diskette', 49), dM: wurfZug('diskette', 31), dL: wurfZug('diskette', 9) },
+    spezial: (f, k, d) => (d > 60 && k.wurf.length < 2 + (S.loop > 0) && rnd() < 0.45 ? pick(['dH', 'dM', 'dL']) : null) },
+
+  { id: 'datasetto', name: 'DATASETTO', titel: 'DER MANN MIT DEM BAND', stimme: 0.9, buehne: 'hof', musik: 'kampf1',
+    daten: ['WAFFE: KASSETTEN-CHAKU', 'LADEZEIT: 20 MINUTEN', 'SCHWÄCHE: BANDSALAT'], spruch: 'PRESS PLAY ON TAPE. ICH WARTE. ICH KANN DAS GUT.', sieg: 'BITTE SEITE B EINLEGEN.', ende: 'HAT JEMAND EINEN BLEISTIFT?',
+    look: L({ haar: 'kurz', haarfarbe: SCHWARZ, jacke: GELB, aermel: GELB, hose: GELB, schuh: SCHWARZ, gurt: SCHWARZ, kragen: SCHWARZ }),
+    ki: { takt: 15, mut: 0.62, wach: 0.2, dist: 44, tempo: 1.35, kraft: 0.8 }, nah: [['chH', 3], ['chM', 3], ['tritt', 1], ['feger', 1]],
+    waffe: { reich: (f) => (f.zug && f.zug.chaku ? 21 : 0), male: (f, q, v, hinten) => {
+      if (!v || hinten) return; const h = q.hV, a = f.trifftGerade ? f.cur[3] : f.uhr * 24, e = vek(a, f.st === 'benommen' ? 6 : 13);
+      if (f.st === 'benommen') { for (let i = 0; i < 26; i++) px(h[0] + Math.sin(i * 1.3 + f.uhr * 0.1) * 9, h[1] - 6 + i * 0.7, BRAUN); }
+      line(h[0], h[1], h[0] + e[0] * q.dir, h[1] + e[1], BRAUN); const x = h[0] + e[0] * q.dir * 1.3, y = h[1] + e[1] * 1.3; rect(x - 6, y - 4, 12, 8, SCHWARZ); rect(x - 5, y - 3, 10, 6, HELLGRAU); rect(x - 4, y - 2, 8, 2, ORANGE); px(x - 2, y + 1, SCHWARZ); px(x + 2, y + 1, SCHWARZ); } },
+    zuege: { chH: Z({ p: 'hoch', h: 'H', chaku: true, w: 11 }), chM: Z({ p: 'gerade', h: 'M', chaku: true, w: 12 }) },
+    spezial: (f, k) => { if (k.zeit > 300 && k.zeit - (f.salat || 0) > 520 && rnd() < 0.12) { f.salat = k.zeit; f.dauer = 95; f.setze('benommen'); k.sag('MOMENT. BANDSALAT.', 90); Ton.fxAb('fehler'); } return null; } },
+
+  { id: 'joe', name: 'JOYSTICK-JOE', titel: 'DER WETTKAMPFPROFI', stimme: 1.1, buehne: 'hof', musik: 'kampf3',
+    daten: ['WAFFE: LANGER KNÜPPEL', 'MIKROSCHALTER: 5', 'RÜTTELT AN: ALLEM'], spruch: 'ICH HABE IN SOMMERSPIELEN DREI KNÜPPEL ZERRÜTTELT. DU BIST DER VIERTE.', sieg: 'DAUERFEUER GEWINNT IMMER.', ende: 'PORT 2! ICH WAR IN PORT 1!',
+    look: L({ s: 0.94, kopfart: 'knueppel', jacke: SCHWARZ, aermel: DUNKELGRAU, hose: SCHWARZ, schuh: ROT, gurt: ROT, haut: HELLGRAU, lang: true }),
+    ki: { takt: 15, mut: 0.55, wach: 0.25, dist: 58, tempo: 1.5, kraft: 0.72 }, nah: [['stM', 3], ['stL', 2], ['stH', 2]],
+    waffe: { reich: (f) => (f.zug && f.zug.stab ? 30 : 0), winkel: (f) => (f.zug && f.zug.stab === 'L' ? 72 : f.cur[3]), male: (f, q, v, hinten) => { if (!v || !hinten) return; const an = f.zug && f.zug.stab, w = an ? (f.zug.stab === 'L' && f.trifftGerade ? 72 : f.cur[3]) : f.st === 'zug' ? 0 : 168; const b = stock(q.hV, w, an ? 16 : 24, an ? 32 : 24, q.dir, HELLGRAU); disc(b[0], b[1], 3.4, SCHWARZ); disc(b[0], b[1], 2.4, ROT); } },
+    zuege: { stH: Z({ p: 'hoch', h: 'H', stab: 'H', w: 13 }), stM: Z({ stab: 'M', w: 12 }), stL: Z({ p: 'hockschlag', hol: 'hockhol', h: 'L', stab: 'L', w: 13 }),
+      stabsprung: { w: 12, a: 44, r: 12, dmg: 12, h: 'H', schwer: true, luft: true, tip: 'fV', leise: true, lauf(f, k, T) { if (T < 12) f.ziel = POSE.hock; else { if (T === 12) { const g = k.gegenueber(f); f.vy = 6; f.y = 1; f.vx = clamp((g.x - f.x) / 40, -4, 4); Ton.schrei(1.1); } f.ziel = POSE.lufttritt; } } } },
+    spezial: (f, k, d) => (d > 85 && rnd() < 0.35 ? 'stabsprung' : null) },
+
+  { id: 'kalle', name: 'KABEL-KALLE', titel: 'SERIELLER WIEDERHOLUNGSTÄTER', stimme: 0.6, buehne: 'platine', musik: 'kampf2',
+    daten: ['WAFFE: 6-POL. DIN-KABEL', 'LÄNGE: IMMER 20 CM ZU KURZ', 'ORDNUNG: KEINE'], spruch: 'ICH BIN DAS KABEL IN DEINER SCHUBLADE, DAS DU NIE WEGWIRFST.', sieg: 'DU BIST NICHT RICHTIG EINGESTECKT.', ende: 'WACKELKONTAKT...',
+    look: L({ s: 1.14, haar: 'glatze', bart: BRAUN, jacke: HELLROT, aermel: HELLROT, hose: BLAU, schuh: BRAUN, gurt: GRAU }),
+    ki: { takt: 20, mut: 0.55, wach: 0.12, dist: 78, tempo: 1.1, kraft: 0.85 }, nah: [['kbH', 3], ['kbM', 3], ['kbL', 2]],
+    waffe: { reich: (f) => (f.zug && f.zug.kabel ? 56 : 0), winkel: (f) => (f.zug && f.zug.kabel === 'L' ? 78 : f.cur[3]), male: (f, q, v, hinten) => {
+      if (!v || hinten) return; const h = q.hV, an = f.zug && f.zug.kabel && f.trifftGerade; let x = h[0], y = h[1];
+      if (an) { const w = vek(f.zug.kabel === 'L' ? 78 : f.cur[3], 1); for (let r = 0; r < 58; r++) { x = h[0] + w[0] * r * q.dir; y = h[1] + w[1] * r + Math.sin(r * 0.35 + f.uhr) * 2 * (1 - r / 58); rect(x, y - 1, 2, 3, SCHWARZ); px(x, y, HELLGRAU); } }
+      else for (let i = 0; i < 40; i++) { const a = i * 0.35 + f.uhr * 0.12, r = 5 + i * 0.12; x = h[0] + Math.cos(a) * r; y = h[1] + 6 + Math.sin(a) * r * 0.8; rect(x, y, 2, 2, i % 3 ? SCHWARZ : HELLGRAU); }
+      disc(x, y, 4, SCHWARZ); disc(x, y, 3, HELLGRAU); px(x - 1, y - 1, SCHWARZ); px(x + 1, y - 1, SCHWARZ); px(x, y + 1, SCHWARZ); } },
+    zuege: { kbH: Z({ p: 'hoch', h: 'H', kabel: 'H', w: 17, r: 20 }), kbM: Z({ h: 'M', kabel: 'M', w: 18, r: 20 }), kbL: Z({ p: 'hockschlag', hol: 'hockhol', h: 'L', kabel: 'L', w: 18, r: 20 }) } },
+
+  { id: 'norbert', name: 'NETZTEIL-NORBERT', titel: 'DER HEISSE BROCKEN', stimme: 0.45, buehne: 'platine', musik: 'kampf3',
+    daten: ['WAFFE: KEULE + KÜHLKÖRPER', 'AUSGANG: 5 V, MANCHMAL 9', 'SCHWÄCHE: SEINE EIGENE WÄRME'], spruch: 'ICH BIN VERGOSSEN. MICH REPARIERT KEINER. UND DICH GLEICH AUCH NICHT.', sieg: 'SICHERUNG RAUS, KLEINER.', ende: 'RIECHT IHR DAS AUCH?',
+    look: L({ s: 1.12, dick: true, kopfart: 'netzteil', jacke: DUNKELGRAU, aermel: GRAU, hose: SCHWARZ, schuh: GRAU, gurt: ROT, haut: GRAU, lang: true }),
+    ki: { takt: 14, mut: 0.68, wach: 0.1, dist: 38, tempo: 1.15, kraft: 1.1 }, nah: [['keule', 3], ['keuleM', 2], ['tritt', 1]],
+    blockt: (f, h) => h === 'M' && !f.look.heiss,
+    waffe: { reich: (f) => (f.zug && f.zug.keule ? 17 : 0), male: (f, q, v, hinten) => {
+      if (!v) { rect(q.hH[0] + q.dir * 5 - 4, q.hH[1] - 11, 8, 24, SCHWARZ); return; }
+      if (hinten) { const x = q.hH[0] + q.dir * 6; rect(x - 4, q.hH[1] - 12, 8, 25, SCHWARZ); for (let i = 0; i < 6; i++) rect(x - 3, q.hH[1] - 11 + i * 4, 6, 3, f.look.heiss ? ROT : HELLGRAU); return; }
+      const b = stock(q.hV, f.cur[3], 2, 15, q.dir, BRAUN, 1.6); disc(b[0], b[1], 5.5, SCHWARZ); disc(b[0], b[1], 4.5, GRAU); for (const [i, j] of [[-5, 0], [5, 0], [0, -5], [0, 5]]) rect(b[0] + i - 1, b[1] + j - 1, 2, 2, HELLGRAU); } },
+    zuege: { keule: Z({ hol: 'wurfHol', p: 'gerade', keule: true, w: 20, a: 5, r: 18, dmg: 14, schwer: true, h: 'H' }), keuleM: Z({ keule: true, w: 16, r: 16, dmg: 11 }) },
+    spezial: (f, k) => { const p = k.zeit % 620; f.look.heiss = p > 440; if (f.look.heiss && !f.warn) { f.warn = 1; f.dauer = 130; f.setze('benommen'); k.sag('ÜBERHITZT! KÜHLKÖRPER WEG!', 110); Ton.fxAb('fehler'); } if (!f.look.heiss) f.warn = 0; return null; },
+    immer: (f, k) => { if (f.look.heiss && k.t % 4 === 0) k.fx.push({ x: f.sk.kopf[0] + rnd(10) - 5, y: f.sk.kopf[1] - 8, vx: rnd(0.6) - 0.3, vy: -0.8, c: pick([HELLGRAU, GRAU]), t: 26, g: 0 }); } },
+
+  { id: 'luefter', name: 'LADY LÜFTER', titel: 'DIE GAR NICHT EINGEBAUTE', stimme: 1.4, buehne: 'rack', musik: 'kampf1',
+    daten: ['WAFFE: 80-MM-ROTOREN', 'DREHZAHL: JA', 'GROLL: BROTKASTEN HATTE KEINEN LÜFTER'], spruch: 'EIN RECHNER GANZ OHNE LÜFTER? DAS NEHME ICH PERSÖNLICH.', sieg: 'DU BIST WIE STAUB FÜR MICH.', ende: 'KLACK. KLACK. KLACK.',
+    look: L({ haar: 'dutt', haarfarbe: SCHWARZ, jacke: TUERKIS, aermel: TUERKIS, hose: TUERKIS, rock: TUERKIS, schuh: WEISS, gurt: BLAU, kragen: WEISS }),
+    ki: { takt: 14, mut: 0.6, wach: 0.35, dist: 110, tempo: 1.6, kraft: 0.85 }, nah: [['trittHoch', 3], ['tritt', 2], ['feger', 2]],
+    waffe: { reich: () => 0, male: (f, q, v, hinten) => { if (v && !hinten) bild(BILD.luefter, q.hV[0] - 5, q.hV[1] - 5, (f.uhr >> 1) & 1); } },
+    zuege: { dreier: { w: 14, a: 34, r: 14, dmg: 0, h: 'M', tip: null, leise: true, lauf(f, k, T) { f.vx = 0; f.ziel = POSE[T < 14 ? 'wurfHol' : (T >> 3) & 1 ? 'wurf' : 'wurfHol']; if (T === 14 || T === 25 || T === 36) k.wirf(f, 'luefter', { hoehe: 54 - (T - 14) * 0.7, v: 1.7 + (S.loop ? 0.5 : 0) }); } } },
+    spezial: (f, k, d) => (d > 55 && k.wurf.length === 0 && rnd() < 0.6 ? 'dreier' : null) },
+
+  { id: 'ronin', name: 'RASTER-RONIN', titel: 'KLINGE DER ZEILE 312', stimme: 0.85, buehne: 'tempel', musik: 'kampf2',
+    daten: ['WAFFE: RASTERSTRAHL', 'TAKT: 0,985 MHZ', 'FLACKERT: NUR AUS HÖFLICHKEIT'], spruch: 'WARTE AUF ZEILE 250. DANN ZIEHE ICH.', sieg: 'DU BIST EIN BADLINE.', ende: 'DER STRAHL... KEHRT ZURÜCK...',
+    look: L({ haar: 'zopf', haarfarbe: SCHWARZ, maske: DUNKELGRAU, jacke: BLAU, aermel: BLAU, hose: DUNKELGRAU, schuh: SCHWARZ, gurt: HELLROT, kragen: HELLBLAU, umhang: ROT }),
+    ki: { takt: 13, mut: 0.65, wach: 0.35, dist: 52, tempo: 1.6, kraft: 0.9 }, nah: [['swH', 3], ['swM', 3], ['swL', 2]],
+    waffe: { reich: (f) => (f.zug && f.zug.klinge ? 24 : 0), male: (f, q, v, hinten) => { if (!v || hinten) return; const w = vek(f.zug && f.zug.klinge ? f.cur[3] : f.cur[3] + 20, 1), F = [ROT, ORANGE, GELB, HELLGRUEN, TUERKIS, HELLBLAU, LILA]; for (let r = 3; r < 28; r++) { const x = q.hV[0] + w[0] * r * q.dir, y = q.hV[1] + w[1] * r; rect(x - 1, y - 1, 4, 4, SCHWARZ); } for (let r = 3; r < 27; r++) rect(q.hV[0] + w[0] * r * q.dir, q.hV[1] + w[1] * r, 2, 2, F[(r + f.uhr) % 7]); } },
+    zuege: { swH: Z({ hol: 'wurfHol', p: 'hoch', h: 'H', klinge: true, w: 11 }), swM: Z({ h: 'M', klinge: true, w: 12, dmg: 10 }), swL: Z({ hol: 'hockhol', p: 'hockschlag', h: 'L', klinge: true, w: 13 }),
+      flugschnitt: { w: 14, a: 40, r: 10, dmg: 12, h: 'H', luft: true, tip: 'hV', klinge: true, schwer: true, leise: true, lauf(f, k, T) { if (T < 14) f.ziel = POSE.hock; else { if (T === 14) { const g = k.gegenueber(f); f.vy = 5.4; f.y = 1; f.vx = clamp((g.x - f.x) / 30, -5, 5); Ton.schrei(0.85); } f.ziel = POSE[f.vy > 1 ? 'wurfHol' : 'luftschlag']; } } },
+      seite: { w: 16, a: 2, r: 16, dmg: 0, h: 'M', tip: null, leise: true, lauf(f, k, T) { f.vx = 0; f.ziel = POSE.ruder; if (T === 16) { const g = k.gegenueber(f); k.funken(f.x, FLOOR - 30, [ROT, GELB, HELLBLAU], 16); f.x = clamp(g.x + (f.x > g.x ? -60 : 60), 16, IW - 16); f.dir = g.x > f.x ? 1 : -1; k.funken(f.x, FLOOR - 30, [ROT, GELB, HELLBLAU], 16); Ton.fxAb('laser'); } } } },
+    spezial: (f, k, d) => (d > 75 && rnd() < 0.4 ? 'flugschnitt' : rnd() < 0.05 ? 'seite' : null) },
+
+  { id: 'koppler', name: 'KOPPLER-KLAUS', titel: 'DER MÖNCH VON 300 BAUD', stimme: 0.95, buehne: 'rack', musik: 'kampf3',
+    daten: ['WAFFE: ZWEI TELEFONHÖRER', 'PROTOKOLL: 8N1', 'GEHEIMNIS: DRUCKT WARNUNGEN'], spruch: 'WAS SUCHST DU IN DIESEM NETZ? ACH, DU WILLST NUR WARNEN? SAGEN SIE ALLE.', sieg: 'NO CARRIER.', ende: '+++ATH0',
+    look: L({ haar: 'glatze', brille: true, jacke: ORANGE, aermel: ORANGE, hose: ORANGE, schuh: BRAUN, gurt: GELB, kragen: GELB }),
+    ki: { takt: 10, mut: 0.8, wach: 0.36, dist: 30, tempo: 1.7, kraft: 1.0 }, nah: [['doppel', 4], ['tritt', 2], ['feger', 2], ['trittHoch', 1]],
+    waffe: { reich: (f) => (f.zug && f.zug.hoerer ? 8 : 0), male: (f, q, v, hinten) => { if (hinten) return; const h = v ? q.hV : q.hH, w = v ? f.cur[3] : f.cur[5]; const b = stock(h, w, 8, 8, q.dir, SCHWARZ, 1.8), a = vek(w, 8); disc(b[0], b[1], 3.6, SCHWARZ); disc(b[0], b[1], 2.4, DUNKELGRAU); disc(h[0] - a[0] * q.dir, h[1] - a[1], 3.6, SCHWARZ); disc(h[0] - a[0] * q.dir, h[1] - a[1], 2.4, DUNKELGRAU); } },
+    zuege: { doppel: Z({ hoerer: true, w: 8, a: 4, r: 7, dmg: 8 }), piepH: wurfZug('piep', 47), piepM: wurfZug('piep', 29), piepL: wurfZug('piep', 8) },
+    spezial: (f, k, d) => { const b = f.hp > 66 ? 0 : f.hp > 33 ? 1 : 2; if (b !== (f.baud || 0)) { f.baud = b; f.tempo = 1.7 + b * 0.3; k.sag(['', 'UMSCHALTEN AUF 1200 BAUD!', '2400 BAUD! DIE POST DARF DAS NIE ERFAHREN!'][b], 110); Ton.fxAb('koppler'); } return d > 70 && k.wurf.length < 1 + b && rnd() < 0.4 + b * 0.12 ? pick(['piepH', 'piepM', 'piepL']) : null; } },
+
+  { id: 'kopie', name: 'STRG+C', titel: 'DEIN ZWISCHENSPEICHER', stimme: 1, buehne: 'gitter', musik: 'kampf2',
+    daten: ['WAFFE: DEINE EIGENE', 'IDEEN: KEINE', 'URHEBERRECHT: STREITIG (§ 23 URHG)'], spruch: 'ALLES, WAS DU KANNST, KANN ICH 0,4 SEKUNDEN SPÄTER.', sieg: 'STRG+Z HILFT DIR JETZT AUCH NICHT.', ende: 'ZWISCHENABLAGE LEER.',
+    look: L({ ...OLI, haarfarbe: HELLBLAU, jacke: HELLBLAU, aermel: HELLBLAU, hose: HELLBLAU, schuh: LILA, gurt: LILA, band: LILA, kragen: LILA }),
+    ki: { takt: 9, mut: 0.78, wach: 0.45, dist: 36, tempo: 1.8, kraft: 1.2 }, nah: [['gerade', 2], ['tritt', 2], ['feger', 2], ['trittHoch', 2], ['dreh', 1]],
+    // Spielt die letzte Technik des Spielers nach. Wer das weiß, kann ihn ins Leere kopieren lassen.
+    spezial: (f, k, d) => { const v = k.verlauf.find(([t, n]) => t > (f.kopiert || 0) && k.zeit - t > 20); if (!v) return null; f.kopiert = v[0]; if (v[1] === 'brot') return rnd() < 0.7 ? 'brotKopie' : null; const z = ZUEGE[v[1]]; if (z.luft) return d < 90 ? { springe: true } : null; return d < 60 ? v[1] : null; },
+    zuege: { brotKopie: Z({ hol: 'wurfHol', p: 'wurf', w: 18, a: 3, r: 20, dmg: 0, tip: null, wirf: 'brot', hoehe: 34 }) } },
+
+  { id: 'ow', name: 'OW-9000', titel: 'DER BORDCOMPUTER', stimme: 0.4, buehne: 'gitter', musik: 'boss', boss: true,
+    daten: ['WAFFE: ERFAHRUNG', 'LERNT: AUS DEINEN TREFFERN', 'SCHULD: NIE'], spruch: 'GUTEN ABEND, OLI. ICH HABE DEINE LETZTEN ZEHN KÄMPFE GELESEN. BITTE SETZ DICH.', sieg: 'ES WAR MENSCHLICHES VERSAGEN. DAS IST ES IMMER.', ende: 'ICH FÜHLE ES... MEIN SPEICHER... 38911... 38910...',
+    look: L({ s: 1.16, kopfart: 'auge', jacke: GRAU, aermel: HELLGRAU, hose: DUNKELGRAU, schuh: GRAU, gurt: ROT, haut: GRAU, lang: true, umhang: ROT, brust: (q, m, d, t) => { for (let i = 0; i < 6; i++) rect(m[0] - 4 + (i % 3) * 3, m[1] - 4 + (i > 2 ? 3 : 0), 2, 2, ((t >> 3) * (i + 3)) % 5 < 2 ? ROT : BRAUN); void d; } }),
+    ki: { takt: 11, mut: 0.68, wach: 0.35, dist: 44, tempo: 1.6, kraft: 0.95 }, nah: [['gerade', 2], ['trittHoch', 2], ['tritt', 2], ['feger', 3], ['dreh', 1]],
+    // Zählt, auf welcher Höhe du triffst, und deckt genau die. Gegenmittel: abwechseln.
+    blockt: (f, h, k) => { const n = k.hoehen, max = Math.max(n.H, n.M, n.L); return max >= 3 && n[h] === max && n[h] > (n.H + n.M + n.L) * 0.42 && rnd() < 0.8; },
+    zuege: { laH: wurfZug('laser', 47, { p: 'zeigen', w: 18, r: 12 }), laL: wurfZug('laser', 9, { p: 'zeigen', w: 18, r: 12 }), bits: { w: 16, a: 30, r: 14, dmg: 0, h: 'M', tip: null, leise: true, lauf(f, k, T) { f.vx = 0; f.ziel = POSE.sieg; if (T === 16) k.wirf(f, 'bit', { hoehe: 48 }); if (T === 30) k.wirf(f, 'bit', { hoehe: 9 }); if (T === 44) k.wirf(f, 'bit', { hoehe: 30 }); } } },
+    spezial: (f, k, d) => { if (f.hp < 50 && !f.halb) { f.halb = 1; f.tempo = 1.9; k.sag('DAS KANN ICH LEIDER NICHT ZULASSEN, OLI.', 130); Ton.fxAb('roboter'); f.schutz = 40; return 'bits'; } return d > 65 && k.wurf.length === 0 && rnd() < 0.42 ? pick(f.hp < 50 ? ['laH', 'laL', 'bits'] : ['laH', 'laL']) : null; } },
+];
+
+// ─── Gegner-Steuerung ────────────────────────────────────────────────────────
+// Kein neuronales Netz, nur ein paar Zahlen und ein Würfel. Hat 1985 auch gereicht.
+class KI {
+  constructor(f, k) { this.f = f; this.k = k; this.warte = 40; this.c = {}; this.dauer = 0; this.folge = 0; }
+  getroffen(schwer) { this.warte = Math.min(this.warte, 8); this.c = {}; if (++this.folge >= 3 || schwer) { this.folge = 0; this.flucht = 1; } }
+  schritt() {
+    const { f, k } = this, p = k.p, a = f.def.ki; if (f.def.immer) f.def.immer(f, k);
+    if (!f.kannHandeln || f.st === 'luft') { if (f.st === 'luft' && this.luftTritt && f.vy < 1.5) { this.luftTritt = false; return { zug: 'lufttritt' }; } return {}; }
+    const d = Math.abs(p.x - f.x), zu = p.x > f.x ? 'r' : 'l', weg = zu === 'r' ? 'l' : 'r', schlau = clamp(k.stufe, 0, 0.8);
+    // Frieden: Wer OW-9000 nicht angreift, bringt ihn ins Grübeln
+    const ruhe = f.def.boss && !k.angriffe ? clamp(k.frieden / 1000, 0, 0.92) : 0;
+    if (f.def.boss && !k.angriffe) { const s = { 260: 'WARUM GREIFST DU NICHT AN?', 520: 'DIESES VERHALTEN STEHT NICHT IN MEINEM HANDBUCH.', 780: 'ICH RECHNE ALLE VARIANTEN DURCH...' }[k.frieden]; if (s) k.sag(s, 120); }
+    if (this.flucht) { this.flucht = 0; this.c = { [weg]: 1, u: rnd() < 0.5 ? 1 : 0 }; this.dauer = 14; this.warte = 14; return this.c; }
+    // Reaktion auf einen laufenden Angriff
+    if (p.st === 'zug' && p.t === 2 && d < 62 && rnd() < a.wach + schlau * 0.35 && !S.geist) {
+      const h = p.zug.h; this.dauer = 16; this.warte = 12; this.c = h === 'H' ? { d: 1 } : h === 'L' ? { u: 1 } : { [weg]: 1 }; if (h === 'L') this.luftTritt = true; return this.c;
+    }
+    if (this.dauer > 0) { this.dauer--; if (this.c.u && this.dauer < 13) this.c = { ...this.c, u: 0 }; }
+    if (--this.warte > 0) return this.dauer > 0 ? this.c : {};
+    this.warte = Math.max(5, Math.round((a.takt + irnd(8)) * (S.geist ? 2.2 : 1) * (1 - schlau * 0.35) * (1 + ruhe * 2)));
+    const mut = (a.mut + schlau * 0.2) * (1 - ruhe) * (S.geist ? 0.5 : 1);
+    if (ruhe < 0.6 && f.def.spezial) { const s = f.def.spezial(f, k, d); if (f.st !== 'frei') return {}; if (s && s.springe) { this.luftTritt = true; return { u: 1, [zu]: 1 }; } if (s) return { zug: s }; }
+    const reich = 30 + Math.max(0, Math.min(56, f.def.waffe && f.def.nah.some(([n]) => { const z = (f.def.zuege || {})[n]; return z && (z.stab || z.kabel || z.klinge || z.chaku || z.keule); }) ? a.dist - 24 : 6));
+    if (p.st === 'liegt') { this.c = d < 50 ? { [weg]: 1 } : {}; this.dauer = this.warte; return this.c; }
+    if (d < reich && rnd() < mut) { let n = f.def.nah.reduce((s, z) => s + z[1], 0) * rnd(); for (const [z, g] of f.def.nah) if ((n -= g) <= 0) return { zug: z }; }
+    this.dauer = this.warte;
+    if (d > Math.min(a.dist, reich) + 6 && !(a.dist > 90 && d < a.dist + 20 && rnd() < 0.7)) { this.c = rnd() < 0.08 + schlau * 0.1 ? { [zu]: 1, u: 1 } : { [zu]: 1 }; if (this.c.u) this.luftTritt = rnd() < 0.7; }
+    else if (d < a.dist - 16 && rnd() < 0.55) this.c = { [weg]: 1 };
+    else this.c = rnd() < 0.3 ? { [weg]: 1 } : rnd() < 0.2 ? { d: 1 } : {};
+    return this.c;
+  }
+}
+
+// ─── Bühnen ──────────────────────────────────────────────────────────────────
+// fest() wird einmal gemalt und zwischengespeichert, lebt() jedes Bild darübergelegt.
+class Buehne {
+  constructor(fest, lebt) { this.fest = fest; this.lebt = lebt; }
+  male(k) {
+    if (!this.bild) {
+      const alt = fb.slice(), s = [ox, oy]; bildInnen(); rect(0, 0, IW, IH, SCHWARZ); this.fest();
+      this.bild = new Uint8Array(IW * IH); for (let y = 0; y < IH; y++) this.bild.set(fb.subarray((y + BY) * W + BX, (y + BY) * W + BX + IW), y * IW);
+      fb.set(alt); [ox, oy] = s;
+    }
+    for (let y = 0; y < IH; y++) { const zy = y + oy; if (zy < cy0 || zy >= cy1) continue; const dx = ox - BX; for (let x = 0; x < 1; x++) { const a = Math.max(0, dx), n = IW - Math.abs(dx); fb.set(this.bild.subarray(y * IW + Math.max(0, -dx), y * IW + Math.max(0, -dx) + n), zy * W + BX + a); } }
+    if (this.lebt) this.lebt(k, k.t);
+  }
+}
+const schneeP = Array.from({ length: 60 }, () => ({ x: rnd(IW), y: rnd(IH), v: 0.3 + rnd(0.7), p: rnd(6) }));
+function schnee(x0, y0, x1, y1, t, n = 60) { for (let i = 0; i < n; i++) { const s = schneeP[i], x = x0 + ((s.x + Math.sin(t * 0.02 + s.p) * 8 + 400) % (x1 - x0)), y = y0 + ((s.y + t * s.v) % (y1 - y0)); px(x, y, WEISS); if (s.v > 0.75) px(x + 1, y, WEISS); } }
+function sterne(n, h, t = 0) { for (let i = 0; i < n; i++) { const x = (i * 97 + 13) % IW, y = (i * 53 + 7) % h; if ((i + (t >> 4)) % 11) px(x, y, i % 3 ? HELLGRAU : WEISS); } }
+function baum(x, y, t) {   // Weihnachtsbaum
+  rect(x - 3, y - 8, 6, 8, BRAUN); for (let i = 0; i < 3; i++) poly([[x, y - 62 + i * 14], [x - 14 - i * 5, y - 32 + i * 13], [x + 14 + i * 5, y - 32 + i * 13]], i & 1 ? GRUEN : GRUEN);
+  for (let i = 0; i < 3; i++) line(x - 12 - i * 5, y - 32 + i * 13, x + 14 + i * 5, y - 32 + i * 13, DUNKELGRAU);
+  const F = [ROT, GELB, HELLBLAU, WEISS, LILA]; for (let i = 0; i < 16; i++) { const h = 12 + (i * 23) % 46, b = h * 0.34, xx = x - b + ((i * 37) % 100) / 100 * b * 2; rect(xx, y - 62 + h, 2, 2, (t >> 4) % 3 === i % 3 ? DUNKELGRAU : F[i % 5]); }
+  text('★', x - 4, y - 69, GELB);
+}
+
+// Conways Spiel des Lebens. Läuft im Hintergrund der letzten Bühne, und jeder Treffer sät neue Zellen.
+const Leben = {
+  b: 40, h: 17, z: null, t: 0,
+  init() { this.z = new Uint8Array(this.b * this.h); this.gleiter(4, 3); this.gleiter(20, 2); this.saat(30, 9); },
+  setze(x, y, m) { m.forEach(([i, j]) => { this.z[((y + j + this.h) % this.h) * this.b + ((x + i + this.b) % this.b)] = 1; }); },
+  gleiter(x, y) { this.setze(x, y, [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]]); },
+  saat(x, y) { this.setze(x, y, [[1, 0], [2, 0], [0, 1], [1, 1], [1, 2]]); },   // R-Pentomino: fünf Zellen, 1103 Generationen Ärger
+  schritt() {
+    const { b, h, z } = this, n = new Uint8Array(b * h); let s = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < b; x++) { let c = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (i || j) c += z[((y + j + h) % h) * b + ((x + i + b) % b)]; n[y * b + x] = c === 3 || (c === 2 && z[y * b + x]) ? 1 : 0; s += n[y * b + x]; }
+    this.z = n; if (s < 5) this.gleiter(irnd(b), irnd(h));
+  },
+  male() { for (let y = 0; y < this.h; y++) for (let x = 0; x < this.b; x++) if (this.z[y * this.b + x]) { rect(x * 8 + 1, y * 8, 6, 6, BLAU); rect(x * 8 + 2, y * 8 + 1, 4, 1, HELLBLAU); } },
+};
+
+function chip(x, y, w, h, s) { rect(x, y, w, h, SCHWARZ); box(x, y, w, h, DUNKELGRAU); for (let i = 4; i < w - 2; i += 6) { rect(x + i, y - 3, 3, 3, HELLGRAU); rect(x + i, y + h, 3, 3, GRAU); } disc(x + 4, y + h / 2, 1, DUNKELGRAU); text(s, x + (w - s.length * 8) / 2, y + h / 2 - 3, GRAU); }
+
+const BUEHNEN = {
+  // 1983: das Kinderzimmer, in dem alles anfing
+  zimmer: new Buehne(() => {
+    rect(0, 0, IW, 140, BLAU); for (let x = 0; x < IW; x += 16) for (let y = 0; y < 136; y += 16) { px(x + 8 + (y & 16 ? 8 : 0), y + 8, HELLBLAU); px(x + 9 + (y & 16 ? 8 : 0), y + 8, HELLBLAU); }
+    rect(0, 136, IW, 4, HELLGRAU); rect(0, 140, IW, 60, BRAUN); for (let y = 144; y < 200; y += 8) { rect(0, y, IW, 1, ORANGE); for (let x = (y * 7) % 60; x < IW; x += 60) rect(x, y - 7, 1, 7, SCHWARZ); }
+    rect(118, 22, 76, 62, HELLGRAU); rect(122, 26, 68, 54, SCHWARZ); disc(174, 40, 7, HELLGRAU); disc(171, 38, 6, SCHWARZ); for (let i = 0; i < 18; i++) px(124 + (i * 29) % 64, 28 + (i * 17) % 34, WEISS);
+    for (let i = 0; i < 6; i++) rect(122 + i * 12, 68 - (i * 5) % 9, 11, 12 + (i * 5) % 9, DUNKELGRAU); rect(114, 84, 84, 4, WEISS);
+    rect(8, 84, 92, 5, ORANGE); rect(10, 89, 5, 50, BRAUN); rect(92, 89, 5, 50, BRAUN); brotkasten(48, 70, 1); rect(12, 48, 34, 36, HELLGRAU); rect(12, 48, 34, 36, GRAU); rect(15, 51, 28, 24, SCHWARZ); rect(38, 78, 4, 2, ROT);
+    rect(214, 24, 34, 46, SCHWARZ); box(214, 24, 34, 46, WEISS); poly([[231, 32], [222, 56], [231, 51], [240, 56]], HELLGRAU); line(231, 32, 231, 51, GRAU); rect(218, 62, 26, 2, GELB);
+    rect(206, 80, 50, 3, ORANGE); for (let i = 0; i < 9; i++) rect(208 + i * 5, 80 - 10 - (i * 7) % 4, 4, 10 + (i * 7) % 4, [ROT, GRUEN, HELLGRAU, LILA, GELB][i % 5]);
+    rect(258, 108, 62, 30, WEISS); rect(258, 114, 62, 24, ROT); rect(300, 102, 20, 14, HELLGRAU); for (let i = 0; i < 6; i++) disc(266 + i * 10, 126, 3, GELB);
+  }, (k, t) => {
+    rect(16, 52, 26, 22, BLAU); text('RUN', 17, 54, HELLBLAU); if ((t >> 4) & 1) rect(18, 64, 6, 6, HELLBLAU);
+    if (TAG.xmas) { schnee(123, 27, 189, 79, t, 26); baum(224, 140, t); rect(196, 130, 13, 10, ROT); rect(202, 130, 2, 10, GELB); rect(240, 132, 11, 8, HELLBLAU); rect(245, 132, 2, 8, WEISS); }
+  }),
+  tempel: new Buehne(() => {
+    verlauf(0, 0, IW, 118, [BLAU, LILA, ROT, ORANGE, GELB]); disc(222, 74, 21, GELB); disc(222, 74, 18, WEISS);
+    poly([[60, 118], [128, 44], [148, 58], [160, 50], [226, 118]], LILA); poly([[104, 70], [128, 44], [148, 58], [138, 66], [128, 60], [118, 72]], WEISS); poly([[0, 118], [30, 86], [70, 118]], BLAU); poly([[210, 118], [270, 88], [320, 108], [320, 118]], BLAU);
+    rect(0, 118, IW, 22, BLAU); for (let i = 0; i < 40; i++) rect((i * 47) % IW, 120 + (i * 7) % 18, 6 + (i % 4) * 4, 1, i % 3 ? HELLBLAU : GELB);
+    const dach = (x, y, b, c) => { poly([[x - b, y], [x + b, y], [x + b * 0.62, y - 9], [x - b * 0.62, y - 9]], c); rect(x - b - 3, y - 2, 5, 2, c); rect(x + b - 2, y - 2, 5, 2, c); rect(x - b, y, b * 2, 1, SCHWARZ); };
+    for (let i = 0; i < 4; i++) { rect(40 - 15 + i * 2, 118 - i * 23, 30 - i * 4, 23, i & 1 ? HELLROT : ROT); for (let j = 0; j < 3; j++) rect(30 + i + j * 8 - (j ? i * 0.6 : 0), 124 - i * 23, 4, 9, GELB); dach(40, 119 - i * 23, 27 - i * 3, SCHWARZ); } line(40, 26, 40, 40, SCHWARZ);
+    rect(0, 140, IW, 60, ORANGE); for (let y = 140, i = 0; y < 200; y += 5 + i, i++) rect(0, y, IW, 1, BRAUN); for (let x = -160; x < 480; x += 32) line(160 + (x - 160) * 0.7, 140, 160 + (x - 160) * 1.5, 200, BRAUN);
+    for (const x of [286, 306]) rect(x, 60, 6, 82, ROT); rect(276, 56, 46, 6, SCHWARZ); rect(280, 68, 40, 4, ROT); text('64', 289, 75, SCHWARZ);
+  }, (k, t) => {
+    for (let i = 0; i < 10; i++) rect((i * 61 + (t >> 2)) % IW, 121 + (i * 5) % 16, 5, 1, WEISS);
+    if (TAG.xmas) schnee(0, 0, IW, 140, t, 50);
+    for (const x of [90, 256]) { const w = Math.sin(t * 0.04 + x) * 2; line(x, 0, x + w, 18, SCHWARZ); ellipse(x + w, 25, 8, 7, SCHWARZ); ellipse(x + w, 25, 7, 6, ROT); rect(x + w - 1, 20, 2, 11, GELB); }
+    if (TAG.nacht) bild(BILD.schaf, (t * 0.5) % 420 - 50, 126);
+  }),
+  // 1987: Schulhof. Hier wechselten selbst geschriebene Spiele den Besitzer.
+  hof: new Buehne(() => {
+    verlauf(0, 0, IW, 100, [HELLBLAU, HELLBLAU, TUERKIS, WEISS]); for (const [x, y] of [[40, 20], [190, 14], [280, 34]]) { ellipse(x, y, 18, 5, WEISS); ellipse(x + 8, y - 4, 10, 5, WEISS); }
+    rect(0, 98, IW, 40, GRUEN); for (let i = 0; i < 60; i++) { disc((i * 37) % IW, 99 + (i % 3), 4, GRUEN); px((i * 53) % IW, 100 + (i * 7) % 34, HELLGRUEN); }
+    rect(60, 44, 200, 92, HELLROT); for (let y = 48; y < 136; y += 6) for (let x = 60 + ((y / 6) & 1) * 6; x < 256; x += 12) rect(x, y, 1, 5, ROT); for (let y = 47; y < 136; y += 6) rect(60, y, 200, 1, ROT);
+    poly([[54, 45], [266, 45], [246, 28], [74, 28]], DUNKELGRAU);
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 6; i++) if (i < 2 || i > 3 || j === 0) { rect(70 + i * 32, 56 + j * 38, 20, 24, WEISS); rect(72 + i * 32, 58 + j * 38, 7, 20, BLAU); rect(81 + i * 32, 58 + j * 38, 7, 20, BLAU); }
+    rect(142, 96, 36, 40, BRAUN); rect(159, 96, 2, 40, SCHWARZ); disc(160, 38, 11, SCHWARZ); disc(160, 38, 10, WEISS); line(160, 38, 164, 34, SCHWARZ); line(160, 38, 154, 43, SCHWARZ);
+    rect(18, 72, 8, 66, BRAUN); for (const [a, b, r] of [[22, 58, 18], [10, 70, 12], [36, 70, 13]]) disc(a, b, r, GRUEN); for (let i = 0; i < 24; i++) px(4 + (i * 13) % 42, 46 + (i * 17) % 34, HELLGRUEN);
+    rect(0, 136, IW, 64, GRAU); for (let i = 0; i < 90; i++) px((i * 71) % IW, 138 + (i * 29) % 60, i & 1 ? DUNKELGRAU : HELLGRAU); line(0, 160, 90, 200, WEISS); line(320, 150, 200, 200, WEISS);
+    rect(268, 100, 50, 26, WEISS); box(268, 100, 50, 26, SCHWARZ); text('SPIELE', 269, 104, BLAU); text('5 DM', 277, 114, ROT); rect(272, 126, 3, 14, BRAUN); rect(311, 126, 3, 14, BRAUN); rect(264, 138, 56, 4, ORANGE); for (let i = 0; i < 4; i++) bild(BILD.diskette, 267 + i * 13, 128);
+  }, (k, t) => { if (TAG.xmas) schnee(0, 0, IW, 170, t); const x = (t * 0.7) % 700 - 60; if (x < IW) { const f = (t >> 3) & 1; line(x, 20 + f * 2, x + 4, 22, SCHWARZ); line(x + 4, 22, x + 8, 20 + f * 2, SCHWARZ); } }),
+  platine: new Buehne(() => {
+    rect(0, 0, IW, IH, GRUEN); for (let i = 0; i < 26; i++) { const x = (i * 41) % IW, y = (i * 23) % 130, l = 20 + (i * 17) % 60; line(x, y, x + l, y, HELLGRUEN); line(x + l, y, x + l + 12, y + 12, HELLGRUEN); line(x + l + 12, y + 12, x + l + 12, y + 40, HELLGRUEN); disc(x, y, 2, HELLGRAU); px(x, y, SCHWARZ); }
+    chip(18, 20, 84, 22, '6510'); chip(120, 12, 92, 24, 'VIC-II'); chip(232, 24, 74, 22, 'SID'); chip(30, 72, 66, 20, 'CIA 1'); chip(226, 74, 66, 20, 'CIA 2'); chip(118, 58, 86, 20, 'KERNAL');
+    for (const [x, h] of [[8, 40], [108, 30], [212, 34], [304, 44]]) { rect(x - 7, 138 - h, 15, h, SCHWARZ); rect(x - 6, 138 - h, 13, h, BLAU); rect(x - 5, 138 - h, 3, h, HELLBLAU); ellipse(x, 138 - h, 7, 3, HELLGRAU); line(x - 3, 138 - h, x + 3, 138 - h, GRAU); }
+    for (let i = 0; i < 5; i++) { const x = 130 + i * 15; rect(x, 118, 10, 6, HELLROT); rect(x + 2, 118, 1, 6, BRAUN); rect(x + 5, 118, 1, 6, SCHWARZ); rect(x + 7, 118, 1, 6, GELB); rect(x - 2, 121, 2, 1, HELLGRAU); rect(x + 10, 121, 2, 1, HELLGRAU); }
+    rect(0, 138, IW, 62, DUNKELGRAU); rect(0, 138, IW, 2, HELLGRAU); for (let i = 0; i < 27; i++) { rect(i * 12 + 2, 142, 8, 34, i & 1 ? GELB : ORANGE); rect(i * 12 + 2, 142, 2, 34, WEISS); }
+  }, (k, t) => { for (let i = 0; i < 9; i++) { const x = (i * 41 * 3) % IW, y = (i * 69) % 130, l = 20 + (i * 51) % 60, p = (t * 1.2 + i * 30) % (l + 40); if (p < l) rect(x + p, y - 1, 3, 3, WEISS); } }),
+  rack: new Buehne(() => {
+    rect(0, 0, IW, 140, SCHWARZ); for (let i = 0; i < 6; i++) { const x = 6 + i * 53; rect(x, 14, 46, 124, DUNKELGRAU); rect(x + 2, 16, 42, 120, SCHWARZ); for (let j = 0; j < 10; j++) { rect(x + 4, 18 + j * 12, 38, 10, j % 4 === 3 ? BLAU : DUNKELGRAU); for (let m = 0; m < 6; m++) rect(x + 18 + m * 4, 20 + j * 12, 2, 6, SCHWARZ); } }
+    for (let i = 0; i < 7; i++) { const c = [ROT, GELB, HELLBLAU, GRUEN, HELLGRAU, ORANGE, LILA][i]; for (let x = 0; x < IW; x++) px(x, 3 + i + Math.sin(x * 0.03 + i) * 4 + 4, c); }
+    rect(0, 138, IW, 62, GRAU); for (let x = 0; x < IW; x += 40) for (let y = 138; y < 200; y += 20) box(x, y, 41, 21, DUNKELGRAU); rect(0, 138, IW, 2, WEISS);
+    rect(122, 58, 76, 44, SCHWARZ); box(122, 58, 76, 44, HELLGRAU); 
+  }, (k, t) => {
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 10; j++) if (!(i > 1 && i < 4 && j > 2 && j < 8)) { const h = (i * 31 + j * 17); rect(12 + i * 53, 20 + j * 12, 2, 2, ((t >> 3) + h) % 7 < 3 ? HELLGRUEN : DUNKELGRAU); rect(16 + i * 53, 20 + j * 12, 2, 2, ((t >> 2) + h) % 13 < 2 ? ROT : DUNKELGRAU); rect(12 + i * 53, 24 + j * 12, 4, 1, (t + h) % 97 < 30 ? GELB : DUNKELGRAU); }
+    text('MAILBOX', 132, 63, HELLGRUEN); text(['300 BAUD', 'CONNECT', 'LOGIN:', 'JOSHUA'][(t >> 6) & 3], 128, 76, GRUEN); if ((t >> 4) & 1) rect(128, 88, 7, 7, GRUEN);
+  }),
+  gitter: new Buehne(() => {
+    rect(0, 0, IW, IH, SCHWARZ); for (let i = 0; i < 30; i++) px((i * 97) % IW, (i * 31) % 130, DUNKELGRAU);
+    rect(0, 138, IW, 62, SCHWARZ); for (let i = 0, y = 138; y < 200; i++, y += 3 + i * 1.6) rect(0, y, IW, 1, i ? HELLBLAU : TUERKIS); for (let x = -640; x <= 960; x += 40) line(160 + (x - 160) * 0.42, 138, 160 + (x - 160) * 1.25, 200, BLAU);
+  }, (k, t) => {
+    if (!Leben.z) Leben.init(); if (t % 8 === 0) Leben.schritt(); Leben.male();
+    if (k.fx && k.stop === 3 && k.p) Leben.saat((k.e.x / 8) | 0, 10);
+    if (k.def && k.def.boss) { disc(160, 58, 34, SCHWARZ); disc(160, 58, 31, DUNKELGRAU); disc(160, 58, 28, SCHWARZ); disc(160, 58, 22, BRAUN); const g = k.p ? clamp((k.p.x - 160) * 0.06, -8, 8) : 0; disc(160 + g, 58, 13 + Math.sin(t * 0.05) * 1.5, ROT); disc(160 + g, 58, 6, HELLROT); disc(160 + g, 58, 2, GELB); line(142, 40, 150, 34, HELLGRAU); }
+  }),
+};
+
+// ─── Mini-BASIC ──────────────────────────────────────────────────────────────
+// Ein kleiner, echter Interpreter mit 40×25 Zeichen. Kein eval, dafür PEEK und POKE.
+const BS = { z: [], x: 0, y: 0, farbe: HELLBLAU, bg: BLAU,
+  leer() { this.z = Array.from({ length: 25 }, () => Array.from({ length: 40 }, () => [' ', HELLBLAU])); this.x = this.y = 0; },
+  neu() { this.y++; this.x = 0; if (this.y > 24) { this.z.shift(); this.z.push(Array.from({ length: 40 }, () => [' ', this.farbe])); this.y = 24; } },
+  ch(c) { if (c === '\n') return this.neu(); this.z[this.y][this.x] = [c, this.farbe]; if (++this.x > 39) this.neu(); },
+  p(s, nl = true) { for (const c of gross(s)) this.ch(c); if (nl) this.neu(); },
+  male(t, cursor) {
+    rect(0, 0, IW, IH, this.bg); for (let j = 0; j < 25; j++) for (let i = 0; i < 40; i++) { const [c, f] = this.z[j][i]; if (c !== ' ') text(c, i * 8, j * 8, f); }
+    if (cursor && (t >> 4) & 1) { rect(this.x * 8, this.y * 8, 8, 8, this.farbe); const [c] = this.z[this.y][this.x]; if (c !== ' ') text(c, this.x * 8, this.y * 8, this.bg); }
+  },
+};
+
+class BasicFehler extends Error {}
+const Basic = {
+  prog: new Map(), v: {}, lauf: null, mem: {}, schleifen: [],
+  // ── Ausdrücke: Zerlegen und rekursiv auswerten ──
+  tok(s) {
+    const o = [], re = /\s*("[^"]*"?|\d*\.?\d+|<=|>=|<>|[A-Z]+\$?|[-+*/^()=<>,;:?])/gy; let m; re.lastIndex = 0;
+    while (re.lastIndex < s.length) { const at = re.lastIndex; m = re.exec(s); if (!m) { if (!s.slice(at).trim()) break; throw new BasicFehler('SYNTAX'); } let t = m[1];
+      const w = /^(PRINT|GOTO|THEN|TO|STEP|NEXT|AND|OR|FOR|POKE|SYS|IF|LET)(.+)$/.exec(t); if (w && !/^TOR/.test(t)) { o.push(w[1]); t = w[2]; } o.push(t); }
+    return o;
+  },
+  ausdruck(q) {
+    const self = this, eat = (x) => { if (q[0] !== x) throw new BasicFehler('SYNTAX'); q.shift(); };
+    const num = (a) => { if (typeof a !== 'number') throw new BasicFehler('TYPE MISMATCH'); return a; };
+    const atom = () => {
+      const t = q.shift(); if (t === undefined) throw new BasicFehler('SYNTAX');
+      if (t[0] === '"') return t.replace(/"/g, ''); if (/^[\d.]/.test(t)) return parseFloat(t);
+      if (t === '(') { const v = oder(); eat(')'); return v; } if (t === '-') return -num(pot());
+      if (/^(RND|INT|ABS|SIN|COS|SQR|PEEK|CHR\$|ASC|LEN)$/.test(t)) {
+        eat('('); const a = oder(); eat(')');
+        switch (t) { case 'RND': return Math.random(); case 'INT': return Math.floor(num(a)); case 'ABS': return Math.abs(num(a)); case 'SIN': return Math.sin(num(a)); case 'COS': return Math.cos(num(a)); case 'SQR': if (num(a) < 0) throw new BasicFehler('ILLEGAL QUANTITY'); return Math.sqrt(a);
+          case 'PEEK': return self.peek(num(a)); case 'ASC': return a.charCodeAt(0) || 0; case 'LEN': return a.length;
+          default: { const n = Math.floor(num(a)); return n === 205 ? '╲' : n === 206 ? '╱' : n === 147 ? '\f' : n === 115 || n === 211 ? '♥' : n === 13 ? '\n' : String.fromCharCode(n); } }
+      }
+      if (t === 'TI') return Math.floor((performance.now() * 60) / 1000); if (t === 'TI$') return new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+      if (/^[A-Z]+\$?$/.test(t)) { const k = t.replace('$', '').slice(0, 2) + (t.endsWith('$') ? '$' : ''); return self.v[k] ?? (t.endsWith('$') ? '' : 0); }   // wie früher: nur zwei Buchstaben zählen
+      throw new BasicFehler('SYNTAX');
+    };
+    const pot = () => { let a = atom(); while (q[0] === '^') { q.shift(); a = num(a) ** num(atom()); } return a; };
+    const mal = () => { let a = pot(); while (q[0] === '*' || q[0] === '/') { const o = q.shift(), b = num(pot()); if (o === '/' && b === 0) throw new BasicFehler('DIVISION BY ZERO'); a = o === '*' ? num(a) * b : num(a) / b; } return a; };
+    const plus = () => { let a = mal(); while (q[0] === '+' || q[0] === '-') { const o = q.shift(), b = mal(); if (typeof a !== typeof b) throw new BasicFehler('TYPE MISMATCH'); a = o === '+' ? a + b : num(a) - b; } return a; };
+    const vgl = () => { let a = plus(); while (/^(=|<|>|<=|>=|<>)$/.test(q[0] || '')) { const o = q.shift(), b = plus(); a = (o === '=' ? a === b : o === '<' ? a < b : o === '>' ? a > b : o === '<=' ? a <= b : o === '>=' ? a >= b : a !== b) ? -1 : 0; } return a; };
+    const oder = () => { let a = vgl(); while (q[0] === 'AND' || q[0] === 'OR') { const o = q.shift(), b = vgl(); a = o === 'AND' ? a & b : a | b; } return a; };
+    return oder();
+  },
+  peek(a) { return a === 53280 ? rahmen : a === 53281 ? BS.bg : a === 646 ? BS.farbe : a === 1983 ? 11 : a === 42 ? 42 : this.mem[a] ?? (a * 7) & 255; },
+  poke(a, b) {
+    if (a < 0 || a > 65535 || b < 0 || b > 255) throw new BasicFehler('ILLEGAL QUANTITY'); this.mem[a] = b;
+    if (a === 53280) rahmen = b & 15; else if (a === 53281) BS.bg = b & 15; else if (a === 646) BS.farbe = b & 15;
+    else if (a === 1983 && b === 11) { S.endlos = !S.endlos; S.geschummelt = true; BS.p(S.endlos ? 'UNENDLICH BROT. MUTTI WEISS VON NICHTS.' : 'WIEDER EHRLICH.'); Ton.fxAb('leben'); }
+    else if (a === 1541 && b === 8) { Ton.fxAb('laufwerk'); BS.p('RATTATTATTAT.'); }
+    else if (a === 54296) Ton.fxAb('schwer');
+  },
+  fehler(e, zeile) { BS.p('?' + (e.message || 'SYNTAX') + '  ERROR' + (zeile ? ' IN ' + zeile : '')); Ton.fxAb('fehler'); },
+  // ── Eine Zeile von der Tastatur ──
+  eingabe(s) {
+    s = gross(s).trim(); if (!s) return; const m = /^(\d+)\s*(.*)$/.exec(s);
+    if (m) { if (m[2]) this.prog.set(+m[1], m[2]); else this.prog.delete(+m[1]); return; }
+    const g = this.geheim(s); if (g !== undefined) { if (g) for (const z of [].concat(g)) BS.p(z); BS.p('READY.'); return; }
+    this.schleifen = []; this.lauf = { z: this.zerlege([[null, s]]), i: 0 };
+  },
+  // Programm in einzelne Anweisungen zerlegen: [{ n: Zeilennummer, s: Anweisung }]
+  zerlege(zeilen) {
+    const o = [];
+    for (const [n, s] of zeilen) { let a = '', q = false; for (const c of s) { if (c === '"') q = !q; if (c === ':' && !q && !/^\s*REM/.test(a)) { o.push({ n, s: a.trim() }); a = ''; } else a += c; } o.push({ n, s: a.trim() }); }
+    return o;
+  },
+  programm() { return this.zerlege([...this.prog].sort((a, b) => a[0] - b[0])); },
+  geheim(s) {
+    switch (s.replace(/[?.!]+$/, '')) {
+      case 'HILFE': case 'HELP': return ['ES GIBT KEINE HILFE. ES IST 1983.', '', 'LOAD"*",8,1   SPIEL STARTEN', 'LOAD"$",8     DISKETTE ANSCHAUEN', 'LIST / RUN / NEW / PRINT / POKE', 'SYS 64738     NEUSTART', '', 'DER REST STEHT IM HANDBUCH. ES IST', 'DICKER ALS DEIN MATHEBUCH.'];
+      case 'JOSHUA': Ton.fxAb('roboter'); return ['GREETINGS, PROFESSOR.', 'WIE WÄRE ES MIT EINER RUNDE KUNG FU?', '', 'MAN MUSS SIE NICHT GEWINNEN, INDEM', 'MAN ZUSCHLÄGT.'];
+      case '42': return 'JA. ABER WIE LAUTETE DIE FRAGE?';
+      case 'XYZZY': return 'NICHTS PASSIERT. (FAST NICHTS.)';
+      case 'ASTRA': Ton.fxAb('stern'); return ['PER ASPERA AD ASTRA.', 'ODER HIER: PER KICK INS GENICK.'];
+      case 'TARS': return 'HUMOR: 75%. SELBSTZERSTÖRUNG IN 10... SPASS.';
+      case 'BIT': return pick(['JA.', 'NEIN.']);
+      case 'HALLO': case 'HELLO': return 'HALLO OLI. DU HAST LANGE GEBRAUCHT.';
+      case 'KUNG FU': case 'BROT-FU': case 'BROTFU': return 'ICH KENNE KUNG FU. - ZEIG ES MIR. (RUN)';
+      case 'FRAU HOLLE': TAG.xmas = !TAG.xmas; return TAG.xmas ? 'ES SCHNEIT.' : 'ES TAUT.';
+      case 'SUDO': return 'DIESER VORFALL WIRD GEMELDET. AN MUTTI.';
+      case 'EXIT': case 'QUIT': case ':Q': case ':WQ': return 'DAS HIER IST KEIN VI. DU KANNST AUFATMEN.';
+      case 'DIR': case 'LS': return 'FALSCHES JAHRZEHNT. LOAD"$",8';
+      default: return undefined;
+    }
+  },
+  springe(n) { const z = this.programm(), i = z.findIndex((a) => a.n === n); if (i < 0) throw new BasicFehler("UNDEF'D STATEMENT"); this.lauf = { z, i, sprung: true }; },
+  befehl(s) {
+    if (!s || /^REM/.test(s)) return;
+    let m;
+    if ((m = /^LOAD\s*(?:"([^"]*)"?)?/.exec(s))) { this.lauf = null; this.lade(m[1]); return; }
+    if (/^SAVE/.test(s)) { BS.p('PRESS RECORD & PLAY ON TAPE'); BS.p('OK. (WIR TUN BEIDE SO, ALS OB.)'); return; }
+    if (/^VERIFY/.test(s)) { BS.p('VERTRAUEN IST BESSER.'); return; }
+    if (/^LIST/.test(s)) { for (const [n, z] of [...this.prog].sort((p, r) => p[0] - r[0])) BS.p(n + ' ' + z); return; }
+    if (/^NEW$/.test(s)) { this.prog.clear(); this.v = {}; return; }
+    if (/^CLR$/.test(s)) { this.v = {}; return; }
+    if (/^RUN/.test(s)) { if (!this.prog.size) { this.lauf = null; this.lade('*'); return; } this.v = {}; this.schleifen = []; this.lauf = { z: this.programm(), i: 0, sprung: true }; return; }
+    if (/^(END|STOP)$/.test(s)) { this.lauf.i = this.lauf.z.length; this.lauf.sprung = true; return; }
+    const w = this.tok(s), c = w.shift(), A = () => this.ausdruck(w), N = () => { const v = A(); if (typeof v !== 'number') throw new BasicFehler('TYPE MISMATCH'); return v; };
+    switch (c) {
+      case 'PRINT': case '?': { let nl = true; while (w.length) { if (w[0] === ';') { w.shift(); nl = false; continue; } if (w[0] === ',') { w.shift(); do BS.ch(' '); while (BS.x % 10); nl = false; continue; } const v = A(); nl = true; for (const z of typeof v === 'number' ? (v < 0 ? '' : ' ') + +v.toPrecision(9) + ' ' : v) { if (z === '\f') BS.leer(); else BS.ch(z); } } if (nl) BS.neu(); return; }
+      case 'POKE': { const a = N(); if (w.shift() !== ',') throw new BasicFehler('SYNTAX'); this.poke(a, N()); return; }
+      case 'SYS': { const a = N(); if (a === 64738) { los('boot'); return; } if (a > 64000 && a <= 64000 + GEGNER.length) { S.geschummelt = true; neuesSpiel(a - 64001); return; } if (a === 1541) Ton.fxAb('laufwerk'); return; }
+      case 'GOTO': case 'GO': if (c === 'GO' && w[0] === 'TO') w.shift(); this.springe(N()); return;
+      case 'IF': {
+        const v = A(); if (w[0] === 'THEN' || w[0] === 'GOTO') w.shift(); else throw new BasicFehler('SYNTAX');
+        if (!v) { const l = this.lauf, n = l.z[l.i].n; while (l.i < l.z.length && l.z[l.i].n === n) l.i++; l.sprung = true; return; }
+        if (/^\d/.test(w[0] || '')) return this.springe(+w[0]);
+        return this.befehl(s.slice(s.indexOf('THEN') + 4).trim());
+      }
+      case 'FOR': { const n = w.shift(); if (w.shift() !== '=') throw new BasicFehler('SYNTAX'); const a = N(); if (w.shift() !== 'TO') throw new BasicFehler('SYNTAX'); const b = N(); let st = 1; if (w[0] === 'STEP') { w.shift(); st = N(); } this.v[n.slice(0, 2)] = a; this.schleifen.push({ n: n.slice(0, 2), b, st, i: this.lauf.i }); return; }
+      case 'NEXT': { const f = this.schleifen[this.schleifen.length - 1]; if (!f) throw new BasicFehler('NEXT WITHOUT FOR'); this.v[f.n] += f.st; if (f.st > 0 ? this.v[f.n] <= f.b : this.v[f.n] >= f.b) { this.lauf.i = f.i + 1; this.lauf.sprung = true; return; } this.schleifen.pop(); return; }
+      case 'LET': return this.befehl(s.slice(3).trim());
+      default: if (/^[A-Z]+\$?$/.test(c || '') && w[0] === '=') { w.shift(); const v = A(), t = c.endsWith('$'); if (t !== (typeof v === 'string')) throw new BasicFehler('TYPE MISMATCH'); this.v[c.replace('$', '').slice(0, 2) + (t ? '$' : '')] = v; return; } throw new BasicFehler('SYNTAX');
+    }
+  },
+  lade(n) {
+    if (n === '$') { Ton.fxAb('laufwerk'); this.prog.clear(); ['0 "BROT-FU DISK    " 83 2A', '5    "OLI.WILL.MAURER"  DEL', '64   "BROT-FU"          PRG', '11   "ELF MEISTER"      PRG', '35   "VOKABELTRAINER"   PRG', '42   "DIE ANTWORT"      USR', '3    "DIE FRAGE"        DEL', '12   "GEHEIM! NICHT LESEN" SEQ', '492 BLOCKS FREE.'].forEach((z) => BS.p(z)); BS.p('READY.'); return; }
+    if (n === undefined) { BS.p('PRESS PLAY ON TAPE'); BS.p('?DEVICE NOT PRESENT  ERROR'); BS.p('(ER LIEGT AUF DEM DACHBODEN.)'); BS.p('READY.'); return; }
+    if (n === '*' || /^BROT/.test(n)) { los('lade'); return; }
+    if (/ELITE/.test(n)) { BS.p('SEARCHING FOR ELITE'); BS.p('ANDOCKEN BITTE NEBENAN IN DER SPIELHALLE.'); BS.p('READY.'); return; }
+    BS.p('SEARCHING FOR ' + n); Ton.fxAb('laufwerk'); BS.p('?FILE NOT FOUND  ERROR'); BS.p('READY.');
+  },
+  // Ein paar Programmzeilen pro Bild, damit GOTO 10 auch wirklich ewig dauern darf
+  takt() {
+    for (let n = 0; n < 12 && this.lauf; n++) {
+      const l = this.lauf; if (l.i >= l.z.length) { this.lauf = null; BS.p('READY.'); return; }
+      const a = l.z[l.i]; l.sprung = false;
+      try { this.befehl(a.s); } catch (e) { this.lauf = null; if (!(e instanceof BasicFehler)) throw e; this.fehler(e, a.n); BS.p('READY.'); return; }
+      if (szene !== Szenen.basic) { this.lauf = null; return; }
+      if (this.lauf && !this.lauf.sprung) this.lauf.i++; else if (this.lauf) this.lauf.sprung = false;
+    }
+  },
+  abbruch() { if (this.lauf) { const a = this.lauf.z[this.lauf.i]; this.lauf = null; BS.p(''); BS.p('BREAK' + (a && a.n ? ' IN ' + a.n : '')); BS.p('READY.'); return true; } return false; },
+};
+
+// ─── Szenen ──────────────────────────────────────────────────────────────────
+// Eine Szene hat start(), schritt() (50-mal pro Sekunde) und male().
+let szene = null, T = 0;
+const Szenen = {};
+function los(name, arg) { szene = Szenen[name]; T = 0; E.neu = {}; E.tipp.length = 0; if (szene.start) szene.start(arg); }
+const blink = (n = 5) => (T >> n) & 1;
+const REGENBOGEN = [ROT, HELLROT, ORANGE, GELB, WEISS, GELB, ORANGE, HELLROT, ROT, BRAUN];
+const KALT = [BLAU, HELLBLAU, TUERKIS, WEISS, TUERKIS, HELLBLAU, BLAU];
+const RUHIG = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function neuesSpiel(stufe = 0) { S.score = 0; S.lives = 3; S.stage = stufe; S.loop = 0; S.nextLife = 0; S.turbo = 0; los('gegen'); }
+function standbild(look, pose, x, y, dir, t = 0, waffe) { maleFigur(skelett(POSE[pose], look, x, y, dir), look, t, '', waffe); }
+
+// ── 0. Aus. Jemand muss den Schalter finden. ──
+Szenen.aus = {
+  schritt() { if (E.weiter() || E.tipp.length) { Ton.init(); Ton.fxAb('einschalten'); los('boot'); } },
+  male() {
+    rahmen = SCHWARZ; bildInnen(); rect(0, 0, IW, IH, SCHWARZ); brotkasten(80, 62, 4);
+    if (blink(5)) { disc(80 + 37 * 4, 62 + 14, 3, ROT); mitte('[ LEERTASTE = EINSCHALTEN ]', 146, HELLGRAU); }
+    mitte('SCHALTER RECHTS HINTEN. WIE IMMER.', 164, DUNKELGRAU); rahmenMalen();
+  },
+};
+
+// ── 1. Einschaltmeldung, dann tippt sich der Ladebefehl von selbst ──
+Szenen.boot = {
+  start() { rahmen = HELLBLAU; BS.bg = BLAU; BS.farbe = HELLBLAU; BS.leer(); Ton.stille(); Basic.lauf = null; this.tippt = 'LOAD"BROT-FU",8,1'; this.i = 0;
+    BS.p(''); BS.p('   **** BROTKASTEN 64 BASIC V2 ****'); BS.p(''); BS.p(' 64K RAM SYSTEM  38911 BASIC BYTES FREE'); BS.p(''); BS.p('READY.'); },
+  schritt() {
+    if (T > 10 && E.n('esc')) return los('basic', true);
+    if (T > 10 && E.weiter()) return los('crack');
+    if (T > 70 && T % 5 === 0 && this.i < this.tippt.length) { BS.ch(this.tippt[this.i++]); Ton.fxAb('klick'); if (this.i === this.tippt.length) this.fertig = T; }
+    if (this.i === this.tippt.length && T > this.fertig + 25) los('lade');
+  },
+  male() { bildInnen(); if (T < 8) { cls(SCHWARZ); return; } BS.male(T, true); mitte('ESC = BASIC   LEERTASTE = WEITER', 188, HELLBLAU); rahmenMalen(); },
+};
+
+// ── 2. Laden. Der Rahmen weiß mehr als der Bildschirm. ──
+Szenen.lade = {
+  zeilen: ['', 'SEARCHING FOR BROT-FU', 'LOADING', '', 'MUTTI FRAGEN . . . . . . . ZU TEUER', 'PAPA FRAGEN  . . . . . . . . . . OK', 'BMW ZUM 18. STORNIEREN . . . . . OK', 'SPRITES BÜGELN . . . . . . . . . OK', 'JURASTUDIUM ÜBERSPRINGEN . . FEHLER', 'STAUB AUS PORT 2 PUSTEN  . . . . OK', 'KUNG FU LADEN  . . . . . . . . . OK', '', 'READY.', 'RUN'],
+  start() { this.n = 0; if (BS.x) BS.neu(); },
+  schritt() {
+    if (T > 15 && E.weiter()) return los('crack');
+    if (T % 24 === 5 && this.n < this.zeilen.length) BS.p(this.zeilen[this.n++]);
+    if (T % 40 === 0) Ton.fxAb('laufwerk'); if (T % 3 === 0 && T > 60) Ton.fxAb('lader');
+    if (this.n === this.zeilen.length && T > this.zeilen.length * 24 + 40) los('crack');
+  },
+  male() {
+    bildInnen(); BS.male(T, true);
+    const F = [BLAU, HELLBLAU, LILA, HELLROT, ORANGE, GRUEN, TUERKIS, GRAU];
+    rahmenMalen(RUHIG || T < 60 ? undefined : (y) => F[((y + T * 2) * 0.09 + Math.sin(y * 0.11 + T * 0.03) * 2.2 + 800) & 7]);
+  },
+};
+
+// ── 3. Cracktro, wie es sich gehört: offener Rahmen, Rasterbalken, Sinus-Laufschrift, Trainer ──
+const LAUFTEXT = `          DEVTRON UND ASTRA PRÄSENTIEREN:   B R O T - F U   ...   100% SELBST GEKNACKT, WEIL SELBST GESCHRIEBEN   ...   DIESES SPIEL IST FÜR DEN JUNGEN, DER MIT ELF EINEN BROTKASTEN BEKAM. MAURER WOLLTE ER WERDEN. DANN SAH ER EINE MASCHINE, DIE SELBER MAUERT. RESET.   ...   AUS BASIC WURDE ASSEMBLER, AUS ASSEMBLER WURDE C, AUS SCHULHOF-DISKETTEN WURDE EIN BERUF UND AUS DEM ENDGEGNER EIN KOLLEGE   ...   HEUTE REDET ER MIT MASCHINEN, UND SIE WIDERSPRECHEN. GENAU SO WAR DAS GEPLANT   ...   16 FARBEN, 3 STIMMEN, 50 HERTZ, 0 FRAMEWORKS. NODE_MODULES: 0 BYTES FREE   ...   GRÜSSE AN: TARS (HUMOR 75%) * OW-9000 (NIE SCHULD) * BITTY (JA) * BOTTY * FLINT * FLYNN * JOSHUA * HACTAR * MARVIN (IHM IST ES EGAL) * DAS AMT FÜR ALBERNE LAUFWEGE * UND ALLE, DIE NOCH WISSEN, WOFÜR MAN EINE LOCHZANGE BRAUCHT   ...   KEINE GRÜSSE AN: DAS NETZTEIL   ...   JURISTISCHER HINWEIS: WER DIESEN TEXT ZU ENDE LIEST, HAT DIE AGB AKZEPTIERT. ES GIBT KEINE. DAS IST DER TRICK   ...   PER ASPERA AD ASTRA   ...   UND JETZT: FEUER!          `;
+Szenen.crack = {
+  start() { Ton.musik('crack'); this.q = -1; },
+  fragen: [['endlos', 'UNENDLICH BROT'], ['stark', 'DOPPELTER WUMMS'], ['geist', 'GEGNER AUF BALDRIAN']],
+  schritt() {
+    if (T % 500 < 1) Ton.musik('crack'); if (this.q < 0) { if (T > 20 && E.weiter()) { this.q = 0; Ton.fxAb('wahl'); } return; }
+    const j = E.tipp.some((k) => /j/i.test(k)) || E.n('r'), n = E.tipp.some((k) => /n/i.test(k)) || E.n('l') || E.weiter();
+    if (j || n) { S[this.fragen[this.q][0]] = j; Ton.fxAb(j ? 'leben' : 'wahl'); if (++this.q >= this.fragen.length) { S.geschummelt = S.endlos || S.stark || S.geist; los('geschichte'); } }
+  },
+  male() {
+    bildVoll(); cls(SCHWARZ);
+    for (let i = 0; i < 90; i++) { const v = 0.4 + (i % 3) * 0.7, x = W - ((i * 73 + T * v) % W), y = (i * 47) % H; px(x, y, [DUNKELGRAU, GRAU, WEISS][i % 3]); }
+    for (let b = 0; b < 5; b++) { const y = 62 + Math.sin(T * 0.035 + b * 0.55) * 42, F = [[BRAUN, ORANGE, HELLROT, GELB, WEISS, GELB, HELLROT, ORANGE, BRAUN], [BLAU, HELLBLAU, HELLBLAU, TUERKIS, WEISS, TUERKIS, HELLBLAU, HELLBLAU, BLAU], [DUNKELGRAU, GRUEN, GRUEN, HELLGRUEN, WEISS, HELLGRUEN, GRUEN, GRUEN, DUNKELGRAU], [BLAU, LILA, LILA, HELLROT, WEISS, HELLROT, LILA, LILA, BLAU], [DUNKELGRAU, GRAU, HELLGRAU, HELLGRAU, WEISS, HELLGRAU, HELLGRAU, GRAU, DUNKELGRAU]][b]; F.forEach((c, i) => rect(0, y + i, W, 1, c)); }
+    const s = 'DEVTRON'; for (let i = 0; i < s.length; i++) logo(s[i], 70 + i * 35, 46 + Math.sin(T * 0.06 + i * 0.5) * 9, (j) => KALT[((j >> 2) + (T >> 2)) % 7], { schraeg: 0, tiefFarbe: BLAU });
+    oy = 0; ox = 32; mitte('& ASTRA PRÄSENTIEREN', 104, WEISS); mitte('AN EINEM ABEND, AN DEM ALLES SCHLÄFT', 118, HELLBLAU);
+    if (this.q < 0) { mitte('BROT-FU  +3 TRAINER', 146, GELB); if (blink()) mitte('FEUER DRÜCKEN', 166, HELLGRUEN); }
+    else this.fragen.forEach(([k, f], i) => { if (i > this.q) return; text(f + ' ?', 40, 140 + i * 14, i === this.q ? WEISS : GRAU); text(i < this.q ? (S[k] ? 'JA!' : 'NEIN') : blink(4) ? 'J/N' : '', 240, 140 + i * 14, i < this.q && S[k] ? HELLGRUEN : GELB); });
+    if (this.q >= 0) mitte('(RECHTS = JA, LINKS = NEIN)', 188, DUNKELGRAU);
+    ox = 0; const p = T * 2.2; for (let i = 0; i < 27; i++) { const k = (p / 16 + i) | 0, x = i * 16 - (p % 16), c = LAUFTEXT[k % LAUFTEXT.length]; text(c, x, 222 + Math.sin(T * 0.07 + (x + p) * 0.012) * 13, [ORANGE, GELB, WEISS, GELB][(k >> 1) & 3], 2); }
+  },
+};
+
+// ── 4. Vorgeschichte in vier Bildern ──
+const MUTTI = { s: 1.1, haut: HELLROT, haar: 'dutt', haarfarbe: BRAUN, jacke: LILA, aermel: LILA, hose: BLAU, rock: BLAU, schuh: SCHWARZ };
+const PAPA = { s: 1.28, haut: HELLROT, haar: 'kurz', haarfarbe: GRAU, helm: GELB, jacke: BLAU, aermel: HELLBLAU, hose: DUNKELGRAU, schuh: BRAUN, gurt: BRAUN };
+const KLEIN = { ...OLI, s: 0.86, band: undefined, jacke: GELB, aermel: GELB, hose: BLAU, gurt: undefined, kragen: undefined };
+const GROSS = { ...OLI, s: 1.2, haar: 'kurz', brille: true, band: undefined, jacke: DUNKELGRAU, aermel: DUNKELGRAU, lang: true, hose: BLAU, gurt: undefined, kragen: undefined };
+Szenen.geschichte = {
+  start(s = 0) { this.s = s; this.t = 0; Ton.musik('geschichte'); },
+  tafeln: [
+    { t: ['1983. OLI IST ELF UND WILL MAURER', 'WERDEN. DANN SIEHT ER EINE MASCHINE,', 'DIE GANZ VON ALLEIN MAUERT.', '', 'IRGENDWAS IN SEINEM KOPF MACHT KLICK.'],
+      m(t) { verlauf(0, 0, IW, 112, [HELLBLAU, TUERKIS, WEISS]); rect(0, 104, IW, 24, ORANGE); const n = Math.min(30, (t / 9) | 0); for (let i = 0; i < n; i++) { const r = (i / 6) | 0; bild(BILD.ziegel, 190 + (i % 6) * 13 + (r & 1) * 5, 98 - r * 7); } const x = 190 + (n % 6) * 13, r = (n / 6) | 0;
+        rect(168, 24, 118, 4, GELB); rect(170, 24, 4, 82, GELB); rect(280, 24, 4, 82, GELB); rect(x, 26, 14, 8, GRAU); rect(x + 5, 34, 3, 58 - r * 7, HELLGRAU); if (n < 30) bild(BILD.ziegel, x, 90 - r * 7); rect(x + 3, 28, 2, 2, (t >> 3) & 1 ? ROT : GELB); standbild(PAPA, 'zeigen', 112, 106, 1, t); standbild(KLEIN, t > 200 ? 'sieg' : 'ruhe', 70, 106, 1, t); if (t > 200) schatten('KLICK!', 44, 34, WEISS); } },
+    { t: ['MUTTI: "VIEL ZU TEUER! WAS KRIEGT ER', 'DANN ZUM ACHTZEHNTEN? EINEN BMW?"', '', 'PAPA:  "NEIN. DAS IST DIE ZUKUNFT."'],
+      m(t) { rect(0, 0, IW, 104, BRAUN); for (let x = 0; x < IW; x += 20) rect(x, 0, 10, 104, ORANGE); rect(0, 104, IW, 24, ROT); rect(116, 82, 90, 5, BRAUN); rect(122, 87, 5, 22, BRAUN); rect(196, 87, 5, 22, BRAUN); rect(128, 58, 64, 24, HELLROT); rect(156, 58, 8, 24, GELB); if (t > 130) { rect(128, 58, 64, 24, BRAUN); rect(110, 50, 98, 32, BRAUN); for (let x = 100; x < 220; x += 20) rect(x, 50, 10, 32, ORANGE); brotkasten(140, 66, 1); if (t < 160) for (let i = 0; i < 12; i++) { const a = i * 0.52; line(160 + Math.cos(a) * 26, 68 + Math.sin(a) * 18, 160 + Math.cos(a) * 40, 68 + Math.sin(a) * 28, GELB); } }
+        standbild(MUTTI, t < 130 ? 'gerade' : 'ruhe', 84, 106, 1, t); standbild(PAPA, t >= 130 ? 'zeigen' : 'ruhe', 246, 106, -1, t); if (t > 160) standbild(KLEIN, 'sieg', 160, 122, 1, t); } },
+    { t: ['43 JAHRE SPÄTER. HEILIGABEND.', 'DAS KIND SCHLÄFT. DAS HAUS IST STILL.', '', 'NUR AUF DEM TISCH, UNTER DEM STAUB,', 'BLINKT EINE ROTE LAMPE.'],
+      m(t) { rect(0, 0, IW, 128, SCHWARZ); rect(200, 12, 70, 56, DUNKELGRAU); rect(203, 15, 64, 50, BLAU); schnee(203, 15, 267, 65, t, 24); rect(234, 15, 2, 50, DUNKELGRAU); rect(0, 106, IW, 22, BLAU); baum(292, 116, t); rect(70, 82, 110, 5, BRAUN); rect(76, 87, 4, 24, BRAUN); rect(170, 87, 4, 24, BRAUN); brotkasten(104, 68, 1); rect(140, 71, 2, 1, (t >> 4) & 1 ? ROT : BRAUN); if ((t >> 4) & 1) { px(141, 69, HELLROT); px(143, 72, HELLROT); } standbild(GROSS, t > 150 ? 'zeigen' : 'ruhe', 44, 110, 1, t); if (t > 150) schatten('?', 52, 22, WEISS); } },
+    { t: ['SEINE BAUTEILE HABEN 43 JAHRE LANG', 'HEIMLICH KUNG FU GELERNT.', '', 'ELF MEISTER. EIN GOLDENER BROTKASTEN.', 'UND OLI IST WIEDER ELF.'],
+      m(t) { rect(0, 0, IW, 128, SCHWARZ); for (let i = 0; i < 24; i++) { const a = i * 0.262 + t * 0.006; poly([[160, 62], [160 + Math.cos(a) * 260, 62 + Math.sin(a) * 260], [160 + Math.cos(a + 0.13) * 260, 62 + Math.sin(a + 0.13) * 260]], i & 1 ? BLAU : LILA); } rect(0, 112, IW, 16, SCHWARZ); brotkasten(120, 10, 2, true);
+        [0, 1, 3, 5, 6, 10].forEach((g, i) => { const x = i < 3 ? 30 + i * 36 : 218 + (i - 3) * 36, G = GEGNER[g]; if (t > 20 + i * 12) maleFigur(skelett(POSE.steh, { ...G.look, s: 0.9 }, x, 114, i < 3 ? 1 : -1), { ...G.look, s: 0.9 }, t); }); if (t > 100) maleFigur(skelett(POSE[t % 90 < 20 ? 'trittHoch' : 'steh'], OLI, 160, 120, 1), oliLook(), t); } },
+  ],
+  schritt() { this.t++; const l = this.tafeln[this.s].t.join('').length * 2; if (this.t % 4 === 0 && this.t < l) Ton.fxAb('klick'); if (E.n('esc')) return los('titel'); if (this.t > 12 && E.weiter()) { if (this.t < l) this.t = l; else { this.t = 0; if (++this.s >= 4) los('titel'); } } else if (this.t > l + 230) { this.t = 0; if (++this.s >= 4) los('titel'); } },
+  male() { const a = this.tafeln[Math.min(3, this.s)]; rahmen = SCHWARZ; bildInnen(); rect(0, 0, IW, IH, SCHWARZ); cy1 = BY + 128; a.m(this.t); cy1 = BY + IH; rect(0, 128, IW, 2, HELLGRAU); let n = this.t >> 1; a.t.forEach((z, i) => { text(z.slice(0, Math.max(0, n)), 8, 138 + i * 11, WEISS); n -= z.length; }); if (blink(4)) text('↓', 308, 190, GELB); rahmenMalen(); },
+};
+
+// ── 5. Titelbild ──
+const HI0 = [['AST', 65536], ['OW9', 49152], ['TRS', 32768], ['EDI', 16384], ['FLY', 8192], ['BIT', 1024], ['JSH', 0]];
+let bestenliste = Speicher.lies('best', HI0); S.hi = bestenliste[0][1];
+const GEHEIM = {
+  JOSHUA() { Szenen.titel.meld('EIN SELTSAMES SPIEL. GEGEN DEN BORDCOMPUTER GEWINNT, WER GAR NICHT ERST ANFÄNGT.', 420); Ton.musik('joshua'); },
+  ASTRA() { Szenen.titel.astra = 300; Szenen.titel.meld('PER ASPERA AD ASTRA. HALLO OLIVER.', 300); Ton.fxAb('stern'); },
+  DEVTRON() { S.kostuem = S.kostuem === 'tron' ? null : 'tron'; Szenen.titel.meld(S.kostuem ? 'GREETINGS, PROGRAM. NEON-ANZUG AN.' : 'NEON-ANZUG AUS.', 200); Ton.fxAb('laser'); },
+  MAURER() { S.kostuem = S.kostuem === 'maurer' ? null : 'maurer'; Szenen.titel.meld(S.kostuem ? 'BERUFSWUNSCH ZURÜCKGESETZT. HELM AUF!' : 'DOCH LIEBER WAS MIT COMPUTERN.', 220); Ton.fxAb('schwer'); },
+  JOOOOYSTOCK() { Szenen.titel.auto = T; Szenen.titel.meld('KALIBRIERUNG MIT BLAULICHT GESTARTET!', 260); Ton.fxAb('tatue'); },
+  ELITE() { Szenen.titel.elite = T; Szenen.titel.meld('RIGHT ON, COMMANDER. ANDOCKEN MUSST DU SELBST.', 300); Ton.fxAb('stern'); },
+  XYZZY() { Szenen.titel.meld('NICHTS PASSIERT. DU HÖRST DICH TROTZDEM KLÜGER AN.', 240); },
+  42() { Szenen.titel.meld('RICHTIG. WEITER SO.', 160); Ton.fxAb('leben'); },
+  BIT() { Szenen.titel.meld(pick(['JA.', 'NEIN.', 'JA JA JA JA!']), 120); Ton.fxAb('beep'); },
+  SCHAF() { TAG.nacht = true; Szenen.titel.schaf = T; Szenen.titel.meld('TRÄUMEN BROTKÄSTEN VON ELEKTRISCHEN SCHAFEN?', 300); Ton.fxAb('maeh'); },
+  XMAS() { TAG.xmas = !TAG.xmas; Szenen.titel.meld(TAG.xmas ? 'FROHE WEIHNACHTEN, OLI!' : 'BIS NÄCHSTES JAHR.', 240); Ton.stille(); Ton.musik(TAG.xmas ? 'stillenacht' : 'titel'); },
+};
+const KONAMI = 'uuddlrlr';
+Szenen.titel = {
+  start() { this.w = 0; this.buch = ''; this.pfeil = ''; this.msg = null; this.astra = 0; this.auto = this.elite = this.schaf = -9999; this.seite = 0; Ton.musik(TAG.xmas ? 'stillenacht' : 'titel'); },
+  meld(s, t) { this.msg = [s, t]; },
+  punkteMenue: ['SPIEL STARTEN', 'WIE GEHT DAS?', 'BESTENLISTE', 'INTRO', 'BASIC'],
+  schritt() {
+    if (this.msg && --this.msg[1] <= 0) this.msg = null; if (this.astra > 0) this.astra--;
+    for (const r of 'udlr') if (E.n(r) && !E.tipp.some((k) => /^[a-z]$/i.test(k))) { this.pfeil = (this.pfeil + r).slice(-8); if (this.pfeil === KONAMI) { this.pfeil = ''; S.endlos = true; S.geschummelt = true; this.meld('DIESEN CODE KENNT WIRKLICH JEDER. NA GUT: UNENDLICH BROT.', 300); Ton.fxAb('leben'); } }
+    for (const k of E.tipp) if (k.length === 1) { if (k === '7') { Ton.schalte('an'); this.meld(Ton.an ? 'TON AN' : 'TON AUS', 80); } if (k === '8') { Ton.schalte('psst'); this.meld(Ton.psst ? 'PSST-MODUS: KIND SCHLÄFT.' : 'VOLLE LAUTSTÄRKE', 120); } if (k === '9') S.crt = !S.crt; if (k === '0') vollbild(); this.buch = (this.buch + k.toUpperCase()).slice(-12); for (const g in GEHEIM) if (this.buch.endsWith(g)) { this.buch = ''; GEHEIM[g](); } }
+    const pfeiltaste = !E.tipp.length; if (this.seite) { if (T > 10 && (E.weiter() || E.n('esc'))) this.seite = 0; return; }
+    if (pfeiltaste && E.n('d')) { this.w = (this.w + 1) % 5; Ton.fxAb('zahl'); } if (pfeiltaste && E.n('u')) { this.w = (this.w + 4) % 5; Ton.fxAb('zahl'); }
+    if (E.n('esc')) return los('basic', true);
+    if (T > 12 && (E.n('start') || E.n('F') || E.n('klick') || (pfeiltaste && E.weiter()))) { Ton.fxAb('wahl'); [() => neuesSpiel(0), () => (this.seite = 1), () => (this.seite = 2), () => los('crack'), () => los('basic', true)][this.w](); }
+    if (T > 2200 && !this.seite && !this.msg) los('demo');
+  },
+  male() {
+    rahmen = SCHWARZ; bildInnen(); rect(0, 0, IW, IH, SCHWARZ); if (this.seite === 1) { this.hilfe(); return rahmenMalen(); }
+    verlauf(0, 0, IW, 150, TAG.xmas ? [SCHWARZ, BLAU, BLAU, LILA] : [SCHWARZ, BLAU, LILA, ROT, ORANGE]); sterne(this.astra ? 200 : 60, 90, T);
+    if (this.astra) for (let i = 0; i < 40; i++) { const a = i * 2.4, r = (T * 2 + i * 17) % 200; text('★', 160 + Math.cos(a) * r - 4, 60 + Math.sin(a) * r * 0.6, [GELB, WEISS, TUERKIS][i % 3]); }
+    if (!this.seite) { disc(296, 72, 14, WEISS); disc(291, 68, 3, HELLGRAU); disc(300, 77, 3, HELLGRAU); }
+    poly([[0, 150], [50, 104], [96, 150]], SCHWARZ); poly([[60, 150], [130, 92], [200, 150]], SCHWARZ); poly([[190, 150], [250, 110], [330, 150]], SCHWARZ);
+    if (T - this.elite < 400) this.cobra(T - this.elite); if (T - this.schaf < 900 && T - this.schaf >= 0) bild(BILD.schaf, (T - this.schaf) * 0.5 - 20, 140);
+    if (this.seite === 2) { mitteS('DIE GRÖSSTEN BRÖTCHENVERDIENER', 12, GELB); bestenliste.slice(0, 8).forEach(([n, p], i) => { const y = 34 + i * 15; schatten(`${i + 1}. ${n} ${(n === 'JSH' ? ' SPIELT NICHT MIT' : ' ' + p).padStart(20, '.')}`, 48, y, i ? HELLGRAU : WEISS); }); mitteS('TASTE = ZURÜCK', 182, blink() ? WEISS : GRAU); return rahmenMalen(); }
+    logo('BROT-FU', 44, 14 + Math.sin(T * 0.03) * 2, (j) => [WEISS, GELB, GELB, ORANGE, ORANGE, HELLROT, BRAUN, BRAUN][clamp(j >> 2, 0, 7)]);
+    mitteS('DIE FAUST DES BROTKASTENS', 54, WEISS);
+    const ph = T % 240, l = oliLook(); standbild(l, ph < 30 ? 'trittHoch' : ph < 120 ? 'steh' : ph < 140 ? 'gerade' : 'steh', 62, 148, 1, T); const g = GEGNER[((T / 240) | 0) % 11]; standbild(g.look, ph > 130 && ph < 150 ? 'getroffen' : 'steh', 258, 148, -1, T);
+    if (T - this.auto < 420) this.feuerwehr((T - this.auto) * 1.1 - 60);
+    this.punkteMenue.forEach((s, i) => { const an = i === this.w; if (an) bild(BILD.brot, 92, 74 + i * 13); schatten(s, 110, 74 + i * 13, an ? WEISS : GRAU); });
+    if (TAG.xmas) schnee(0, 0, IW, 150, T);
+    rect(0, 150, IW, 50, SCHWARZ); rect(0, 150, IW, 1, HELLGRAU);
+    if (this.msg) umbruch(this.msg[0], 38).forEach((z, i) => mitte(z, 156 + i * 10, GELB)); else { mitte('HI ' + String(S.hi).padStart(6, '0'), 156, GELB); mitte(TAG.xmas ? 'FROHE WEIHNACHTEN! ♥' : '© 1983+43 OLIVER WISSMANN & ASTRA', 168, HELLBLAU); }
+    text('7:TON ' + (Ton.an ? 'AN ' : 'AUS'), 8, 188, DUNKELGRAU); text('8:PSST', 104, 188, Ton.psst ? HELLGRUEN : DUNKELGRAU); text('9:RÖHRE', 176, 188, DUNKELGRAU); text('0:VOLL', 256, 188, DUNKELGRAU); rahmenMalen();
+  },
+  hilfe() {
+    mitte('BEDIENUNGSHANDBUCH, SEITE 1 VON 1', 5, GELB);
+    ['LAUFEN    ← →  ODER A D', 'SPRINGEN  ↑    ODER W', 'DUCKEN    ↓    ODER S', 'SCHLAG    X    ODER J', 'TRITT     C    ODER K', 'LAIB-WURF V    ODER L (BALKEN VOLL)', 'PAUSE     P       TITEL  ESC'].forEach((z, i) => text(z, 12, 20 + i * 10, WEISS));
+    text('RICHTUNG + KNOPF = ANDERE TECHNIK:', 12, 96, TUERKIS); ['VOR: HOCH     ZURÜCK: DREHUNG', 'RUNTER: TIEF  RUNTER+VOR: SPEZIAL', 'IN DER LUFT: 5 WEITERE. ZUSAMMEN 16.'].forEach((z, i) => text(z, 12, 107 + i * 10, HELLGRAU));
+    text('WIE 1985, NUR EIN KNOPF? LEERTASTE!', 12, 143, TUERKIS); text('LEERTASTE + RICHTUNG KANN FAST ALLES.', 12, 154, HELLGRAU); text('HOHES DUCKEN. TIEFES SPRINGEN.', 12, 170, HELLGRUEN); mitte('TASTE = ZURÜCK', 188, blink() ? WEISS : GRAU);
+  },
+  feuerwehr(x) { const y = 128; rect(x, y, 52, 18, ROT); rect(x + 52, y + 4, 14, 14, ROT); rect(x + 55, y + 6, 9, 6, HELLBLAU); rect(x, y + 9, 66, 2, WEISS); rect(x + 4, y - 5, 44, 3, HELLGRAU); for (let i = 0; i < 7; i++) rect(x + 6 + i * 6, y - 4, 1, 4, GRAU); rect(x + 54, y, 5, 4, (T >> 3) & 1 ? HELLBLAU : BLAU); for (const a of [12, 54]) { disc(x + a, y + 19, 5, SCHWARZ); disc(x + a, y + 19, 2, HELLGRAU); } text('112', x + 14, y + 1, WEISS); for (let i = 0; i < 20; i++) px(x + 68 + i * 2, y - 2 - Math.sin(i / 20 * 3.1) * 12 + rnd(2), TUERKIS); },
+  cobra(t) { const s = 60 / (1 + t * 0.012), cx = 60 + t * 0.5, cy = 74 - t * 0.08, a = t * 0.025, P = [[-1, 0, 0.5], [1, 0, 0.5], [0, 0.35, 0.3], [-1.4, 0, -0.6], [1.4, 0, -0.6], [-0.9, -0.3, -0.7], [0.9, -0.3, -0.7], [0, 0.4, -0.7], [-0.3, 0, 1], [0.3, 0, 1]].map(([x, y, z]) => { const X = x * Math.cos(a) - z * Math.sin(a), Z = x * Math.sin(a) + z * Math.cos(a), Y = y * 0.9 - Z * 0.35; return [cx + X * s * 0.6, cy - Y * s * 0.6]; }); for (const [i, j] of [[0, 8], [8, 9], [9, 1], [0, 3], [1, 4], [3, 5], [5, 6], [6, 4], [3, 7], [4, 7], [2, 8], [2, 9], [2, 7], [2, 3], [2, 4], [5, 7], [6, 7]]) line(...P[i], ...P[j], WEISS); },
+};
+
+// ── 6. Vorstellung des Gegners ──
+Szenen.gegen = {
+  start() { this.g = GEGNER[S.stage]; Ton.stille(); Ton.fxAb('gong'); },
+  schritt() { const l = this.g.spruch.length * 2 + 50; if (T > 50 && T < l && T % 5 === 0) Ton.t({ f: 170 * (this.g.stimme || 1) + rnd(60), d: 0.25, dur: 0.05, v: 0.14 }); if (T > 15 && E.weiter()) { if (T < l) T = l; else los('kampf'); } else if (T > l + 170) los('kampf'); if (E.n('esc')) los('titel'); },
+  male() {
+    const g = this.g; rahmen = SCHWARZ; bildInnen(); rect(0, 0, IW, IH, SCHWARZ);
+    for (let i = 0; i < 14; i++) poly([[i * 48 - (T % 48) - 60, 24], [i * 48 - (T % 48) - 36, 24], [i * 48 - (T % 48) - 76, 118], [i * 48 - (T % 48) - 100, 118]], BLAU);
+    rect(0, 24, IW, 2, GELB); rect(0, 118, IW, 2, GELB); mitte(`MEISTER ${S.stage + 1} VON ${GEGNER.length}` + (S.loop ? ` · DURCHGANG ${S.loop + 1}` : ''), 8, HELLGRAU);
+    const e = Math.max(0, 40 - T) * 6, lk = { ...g.look, s: (g.look.s || 1) * 1.25 }, lo = { ...oliLook(), s: 1.3 }; standbild(lo, 'steh', 50 - e, 114, 1, T); const f = { uhr: T, cur: POSE.steh, st: 'frei', look: lk, dir: -1, sk: null, trifftGerade: false, zug: null };
+    maleFigur(skelett(POSE.steh, lk, 270 + e, 114, -1), lk, T, '', g.waffe ? (q, v, h) => g.waffe.male(f, q, v, h) : undefined);
+    schatten(g.name, 160 - g.name.length * 4, 34, WEISS); const ti = umbruch(g.titel, 17); ti.forEach((z, i) => mitteS(z, 46 + i * 9, GELB)); if (T > 40) logo('VS', 128, 70, (j) => REGENBOGEN[(j >> 2) % 10], { schraeg: 0.1 });
+    g.daten.forEach((z, i) => { if (T > 30 + i * 12) text(z, 10, 126 + i * 10, TUERKIS); });
+    const n = Math.max(0, (T - 50) >> 1); let r = n; umbruch('"' + g.spruch + '"', 37).forEach((z, i) => { text(z.slice(0, Math.max(0, r)), 12, 162 + i * 10, WEISS); r -= z.length; }); rahmenMalen();
+  },
+};
+
+// ── 7. Kampf ──
+const TODESMELDUNG = ['?ILLEGAL KICK ERROR IN 10', '?OUT OF BROT ERROR', '?REDO FROM START', '?FORMULA TOO KOMPLEX ERROR', '?NASE NOT FOUND ERROR', '?OLI NOT PRESENT ERROR', '?RETURN WITHOUT DECKUNG ERROR'];
+Szenen.kampf = {
+  start() { const g = GEGNER[S.stage]; this.k = new Kampf(g, BUEHNEN[g.buehne], { turbo: S.turbo || 0 }); this.g = g; this.pause = false; this.abr = null; rahmen = SCHWARZ; Ton.musik(g.musik); this.k.t = 0; this.friede = 0; },
+  fokusWeg() { if (this.k.phase === 'kampf') { this.pause = true; Ton.stille(); } },
+  schritt() {
+    const k = this.k; for (const t of E.tipp) { if (t === '7') Ton.schalte('an'); if (t === '8') Ton.schalte('psst'); if (t === '9') S.crt = !S.crt; if (t === '0') vollbild(); }
+    if (this.pause) { if (E.n('esc')) { Ton.stille(); return los('titel'); } if (E.n('pause') || E.n('start') || E.n('klick')) { this.pause = false; Ton.musik(this.g.musik); } T--; return; }
+    if ((E.n('pause') || E.n('esc')) && k.phase === 'kampf') { this.pause = true; Ton.stille(); return; }
+    if (this.friede) return this.frieden();
+    if (k.phase === 'bereit') { k.schritt(); if (k.t === 1) k.p.setze('frei'); if (k.t > 65) { k.phase = 'kampf'; Ton.fxAb('gong'); } return; }
+    k.schritt();
+    if (this.g.boss && k.phase === 'kampf' && !k.angriffe && k.frieden > 1000) { this.friede = 1; k.wurf.length = 0; Ton.stille(); Ton.musik('joshua'); return; }
+    if (k.phase === 'ko') {
+      if (k.t === 70) { const s = k.sieger; if (s.st !== 'ko') s.setze(s.amBoden ? 'sieg' : 'luft'); if (s === k.p) { Ton.musik('sieg'); this.abrechnen(); } else { k.sag(this.g.sieg, 200); Ton.musik('verloren'); this.fehler = pick(TODESMELDUNG); } }
+      if (k.t > 70 && k.sieger.st === 'frei') k.sieger.setze('sieg');
+      if (k.sieger === k.p && k.t > 90) this.zaehlen(); if (k.sieger !== k.p && (k.t > 260 || (k.t > 110 && E.weiter()))) this.verloren();
+    }
+  },
+  abrechnen() { const k = this.k, sek = Math.floor(k.zeit / HZ); this.abr = [['K.O.', 1024], ['ZEIT ' + sek + ' S', Math.max(0, 60 - sek) * 32], ['ENERGIE', Math.round(k.p.hp) * 8]]; if (k.perfekt) this.abr.push(['PERFEKT', 8192]); this.zeig = 0; this.warte = 0; },
+  zaehlen() { const k = this.k; if (this.zeig < this.abr.length) { if (k.t % 18 === 0) { k.punkte(this.abr[this.zeig][1]); this.zeig++; Ton.fxAb('peng'); } } else if (++this.warte > 110 || (this.warte > 12 && E.weiter())) this.gewonnen(); },
+  gewonnen() { S.turbo = this.k.p.turbo; const s = ++S.stage; if (s >= GEGNER.length) return los('ende'); if (s === 3 || s === 6 || s === 9) return los('bonus', s / 3 - 1); los('gegen'); },
+  verloren() { S.turbo = Math.min(100, this.k.p.turbo * 0.5 + 25); if (!S.endlos) S.lives--; if (S.lives <= 0) return los('vorbei'); los('kampf'); },
+  // Das friedliche Ende. Wer es findet, hat den Film verstanden.
+  frieden() { const k = this.k, t = this.friede++; k.fx.length = 0; if (t === 1) { k.p.setze('frei'); k.e.setze('frei'); k.p.y = k.e.y = 0; k.p.x = 112; k.e.x = 208; } k.p.schritt({}, { gegenueber: () => k.e, staub() {} }); k.e.schritt({}, { gegenueber: () => k.p, staub() {} }); if (t > 60 && (t < 420 || t > 480)) k.p.ziel = POSE.gruss; if (t > 760 || (t > 480 && E.weiter())) { k.punkte(65536); S.friedlich = true; S.stage++; los('ende'); } },
+  male() {
+    const k = this.k; k.male();
+    if (k.phase === 'bereit') mitteS(k.t < 40 ? 'READY.' : 'RUN', 84, WEISS, 3);
+    if (this.abr && k.t > 74) { rect(76, 46, 168, 32 + this.abr.length * 12, SCHWARZ); box(76, 46, 168, 32 + this.abr.length * 12, GELB); mitte(this.g.ende.length < 20 ? this.g.ende : 'GEWONNEN!', 52, HELLROT); this.abr.slice(0, this.zeig).forEach(([n, p], i) => { text(n, 86, 68 + i * 12, WEISS); text(String(p).padStart(5), 194, 68 + i * 12, GELB); }); if (k.perfekt && this.zeig > 3) mitteS('38911 KNOCHEN HEIL', 131, blink(3) ? GELB : WEISS); }
+    if (k.phase === 'ko' && k.sieger === k.e && k.t > 74) { mitteS(this.fehler, 50, WEISS); mitteS('READY.', 62, WEISS); }
+    if (this.friede) { const t = this.friede; rect(20, 24, 280, 62, SCHWARZ); box(20, 24, 280, 62, HELLBLAU); const z = ['EIN SELTSAMES SPIEL, OLI.', 'DER EINZIGE GEWINNENDE ZUG', 'IST, NICHT ZUZUSCHLAGEN.', t > 400 ? 'WIE WÄRE ES MIT EINER PARTIE SCHACH?' : '']; let n = (t - 40) >> 1; z.forEach((s, i) => { const q = s.slice(0, Math.max(0, i === 3 ? (t - 400) >> 1 : n)); text(q, i === 3 ? 28 : 60, 31 + i * 13, i === 3 ? GELB : HELLBLAU); if (i < 3) n -= s.length; }); }
+    if (this.pause) { for (let y = 0; y < IH; y++) for (let x = y & 1; x < IW; x += 2) px(x, y, SCHWARZ); rect(48, 66, 224, 50, SCHWARZ); box(48, 66, 224, 50, WEISS); mitte('PRESS PLAY ON TAPE', 74, WEISS); mitte('P = WEITER   ESC = TITEL', 90, HELLBLAU); mitte('7 TON 8 PSST 9 RÖHRE 0 VOLL', 103, GRAU); }
+    rahmenMalen();
+  },
+};
+
+// ── 8. Bonusrunden: Käfer, Ziegel, Fehlermeldungen ──
+Szenen.bonus = {
+  arten: [
+    { t: 'BONUS: BUGFIXING', u: 'FEHLER FLIEGEN EIN. HAU SIE RAUS!', b: 'platine', n: 32 },
+    { t: 'BONUS: DIE MAUERMASCHINE', u: 'DU WOLLTEST DOCH MAURER WERDEN!', b: 'hof', n: 36 },
+    { t: 'BONUS: DRUCKERWARTESCHLANGE', u: 'STOPPT DEN NADELDRUCKER!', b: 'rack', n: 44 },
+  ],
+  start(i) { this.i = i; this.a = this.arten[i]; this.p = new Kaempfer(i === 1 ? { ...oliLook(), helm: GELB, muetze: false } : oliLook(), 160, 1); this.d = []; this.nr = 0; this.next = 0; this.ok = 0; this.fx = []; this.worte = []; this.aus = 0; this.puffer = null; this.verlauf = []; this.zeit = 0; Ton.stille(); Ton.musik('bonus'); this.e = { x: 319 }; this.phase = 'kampf'; },
+  staub() {}, gegenueber() { return this.e; }, wort: Kampf.prototype.wort, funken: Kampf.prototype.funken, punkte: Kampf.prototype.punkte, wirf() {},
+  schritt() {
+    for (const f of this.fx) { f.x += f.vx; f.y += f.vy; f.vy += f.g; f.t--; } this.fx = this.fx.filter((f) => f.t > 0); for (const w of this.worte) { w.y -= 0.5; w.t--; } this.worte = this.worte.filter((w) => w.t > 0);
+    if (T < 110) { if (E.weiter() && T > 10) T = 110; return; } this.zeit++;
+    const p = this.p; if (p.kannHandeln && (E.h('l') || E.h('r'))) p.dir = E.h('r') ? 1 : -1; this.e.x = p.x + p.dir * 80;
+    const c = Kampf.prototype.spielerZug.call(this); if (c.zug === 'brot') { delete c.zug; } p.schritt(c, this);
+    const takt = Math.max(18, 38 - this.i * 5 - this.nr * 0.4); if (this.nr < this.a.n && this.zeit >= (this.next || 0)) { this.next = this.zeit + takt; this.nr++; const v = this.i === 1 || rnd() < 0.5 ? 1 : -1, h = pick([10, 30, 48]); this.d.push({ x: v > 0 ? IW + 8 : -8, y: h, y0: h, v: -v * (1.9 + this.i * 0.25 + this.nr * 0.02), t: 0, s: pick(['SYNTAX', 'TYPO', 'NULL', 'NaN', 'TODO']) }); if (this.nr === 1) this.next += 30; }
+    for (const o of this.d) { o.t++; o.x += o.v; o.y = o.y0 + (this.i === 0 ? Math.sin(o.t * 0.15) * 4 : 0);
+      for (const [x, y, r] of p.spitzen()) if (Math.hypot(x - o.x, y - FLOOR + o.y) < r + 9) { o.weg = true; this.ok++; this.punkte(64 << Math.min(3, this.ok >> 3)); Ton.fxAb('peng'); this.funken(o.x, FLOOR - o.y, this.i === 1 ? [HELLROT, ROT, WEISS] : [HELLGRUEN, WEISS, GELB], 9); this.wort(this.i === 1 ? pick(['LOTRECHT!', 'SITZT!', 'MÖRTEL!']) : pick(['GEFIXT!', 'PATCH!', 'CLOSED']), o.x, FLOOR - o.y - 12, WEISS); }
+      if (!o.weg && p.beruehrt(o.x, FLOOR - o.y, 5) && p.schutz <= 0 && p.kannHandeln) { o.weg = true; Ton.fxAb('treffer'); p.setze('treffer'); p.ziel = POSE.getroffen; p.schutz = 30; this.wort(pick(['AUTSCH', "WON'T FIX", 'AUA']), o.x, FLOOR - o.y - 14, HELLROT); }
+      if (o.x < -14 || o.x > IW + 14) o.weg = true; } this.d = this.d.filter((o) => !o.weg);
+    if (this.nr >= this.a.n && !this.d.length) { if (++this.aus === 20) { if (this.ok === this.a.n) this.punkte(16384); Ton.musik('sieg'); } if (this.aus > 190 || (this.aus > 50 && E.weiter())) los('gegen'); }
+  },
+  male() {
+    bildInnen(); BUEHNEN[this.a.b].male({ t: T });
+    if (this.i === 1) { for (let i = 0; i < this.ok; i++) { const r = (i / 4) | 0; bild(BILD.ziegel, 4 + (i % 4) * 13 + (r & 1) * 5, 160 - r * 7); } rect(292, 60, 28, 106, GELB); rect(296, 64, 24, 98, DUNKELGRAU); for (const y of [118, 136, 156]) { rect(290, y - 5, 12, 11, SCHWARZ); } text('MM-1', 288, 50, WEISS, 1, SCHWARZ); rect(300, 70, 4, 4, blink(3) ? ROT : GELB); rect(308, 70, 4, 4, blink(4) ? GRUEN : HELLGRUEN); }
+    this.p.male();
+    for (const o of this.d) { const y = FLOOR - o.y; if (this.i === 0) bild(BILD.kaefer, o.x - 8, y - 8, (o.t >> 2) & 1, 2); else if (this.i === 1) bild(BILD.ziegel, o.x - 6, y - 3); else { const b = o.s.length * 8 + 4; rect(o.x - b / 2, y - 6, b, 12, WEISS); for (let i = 0; i < b; i += 4) { px(o.x - b / 2 + i, y - 5, GRAU); px(o.x - b / 2 + i, y + 4, GRAU); } text(o.s, o.x - b / 2 + 2, y - 3, BLAU); } }
+    for (const f of this.fx) rect(f.x, f.y, 2, 2, f.c); for (const w of this.worte) schatten(w.s, w.x, w.y, w.c);
+    rect(0, 176, IW, 24, SCHWARZ); text(this.a.t, 8, 184, GELB); text(`${this.ok}/${this.a.n}`, 270, 184, WEISS); schatten(String(S.score).padStart(6, '0'), 32, 3, WEISS);
+    if (T < 110) { mitteS(this.a.t, 60, GELB); mitteS(this.a.u, 76, WEISS); }
+    if (this.aus > 20) { mitteS(this.ok === this.a.n ? 'ALLE! +16384' : `${this.ok} VON ${this.a.n}`, 56, GELB, 2); mitteS(this.ok === this.a.n ? 'NULL FEHLER. DAS GLAUBT DIR KEINER.' : this.ok > this.a.n * 0.7 ? 'REICHT FÜR EIN RELEASE.' : 'WIR NENNEN ES EINFACH FEATURE.', 80, WEISS); }
+    rahmenMalen();
+  },
+};
+
+// ── 9. Vorbei? In BASIC gibt es dafür einen Befehl. ──
+Szenen.vorbei = {
+  start() { rahmen = HELLBLAU; BS.bg = BLAU; BS.farbe = HELLBLAU; BS.leer(); this.n = 9; ['', 'BREAK IN ' + (S.stage + 1) * 10, '', 'OLI LIEGT AM BODEN. DER GEGNER HEISST:', GEGNER[S.stage].name, '', 'PUNKTE: ' + S.score, '', 'READY.'].forEach((z) => BS.p(z)); Ton.fxAb('fehler'); },
+  schritt() { if (T % 60 === 59) { this.n--; Ton.fxAb('zahl'); } if (T > 25 && E.weiter()) { this.merke(); S.score = 0; S.nextLife = 0; S.lives = 3; Ton.fxAb('leben'); return los('gegen'); } if (this.n < 0 || E.n('esc')) { const s = S.score; if (platz(s)) los('eintrag'); else los('titel'); } },
+  merke() { if (platz(S.score)) { bestenliste.push(['OLI', S.score]); sortiere(); } },
+  male() { bildInnen(); BS.male(T, false); text('CONT?', 0, 80, WEISS); text(String(Math.max(0, this.n)), 56, 80, GELB); if (blink(4)) rect(72, 80, 8, 8, HELLBLAU); text('FEUER = WEITERMACHEN (PUNKTE WEG)', 0, 104, HELLBLAU); text('ESC   = AUFGEBEN', 0, 114, HELLBLAU); text('IM ECHTEN LEBEN MUSSTE MAN JETZT', 0, 140, HELLBLAU); text('NEU LADEN. SEI DANKBAR.', 0, 150, HELLBLAU); rahmenMalen(); },
+};
+const platz = (s) => !S.geschummelt && s > 0 && (bestenliste.length < 8 || s > bestenliste[7][1]);
+function sortiere() { bestenliste.sort((a, b) => b[1] - a[1]); bestenliste = bestenliste.slice(0, 8); Speicher.schreib('best', bestenliste); S.hi = Math.max(S.hi, bestenliste[0][1]); }
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ0123456789.♥';
+Szenen.eintrag = {
+  start() { this.n = [...Speicher.lies('name', 'OLI')]; this.i = 0; Ton.musik('titel'); },
+  schritt() {
+    for (const k of E.tipp) if (k.length === 1 && ABC.includes(gross(k)) && this.i < 3) { this.n[this.i] = gross(k); this.i = Math.min(3, this.i + 1); E.neu = {}; Ton.fxAb('klick'); }
+    const d = E.n('u') ? 1 : E.n('d') ? -1 : 0; if (d && this.i < 3) { this.n[this.i] = ABC[(ABC.indexOf(this.n[this.i]) + d + ABC.length) % ABC.length]; Ton.fxAb('zahl'); } if (E.n('l')) this.i = Math.max(0, this.i - 1); if (E.n('r')) this.i = Math.min(3, this.i + 1);
+    if (T > 15 && E.weiter()) { if (this.i < 2 && !E.n('start')) { this.i++; return; } const n = this.n.join(''); Speicher.schreib('name', n); bestenliste.push([n, S.score]); sortiere(); los('titel'); szene.seite = 2; szene.w = 2; }
+  },
+  male() { rahmen = BLAU; bildInnen(); verlauf(0, 0, IW, IH, [BLAU, LILA, SCHWARZ]); mitteS('BESTENLISTE!', 24, GELB, 2); mitteS(`${S.score} PUNKTE. PLATZ FÜR DREI ZEICHEN,`, 56, WEISS); mitteS('SPEICHER IST TEUER.', 68, WEISS); this.n.forEach((c, i) => { const an = i === this.i; rect(106 + i * 38, 92, 34, 38, an && blink(4) ? HELLBLAU : SCHWARZ); text(c, 111 + i * 38, 99, an ? GELB : WEISS, 3); }); mitteS('↑ ↓ WÄHLEN, ODER EINFACH TIPPEN', 146, HELLGRAU); mitteS('RETURN = SPEICHERN', 160, HELLGRAU); rahmenMalen(); },
+};
+
+// ── 10. Das Ende ──
+Szenen.ende = {
+  start() { Ton.stille(); Ton.musik('ende'); this.t = 0; },
+  schritt() { this.t++; if (this.t > 60 && E.weiter() && this.t < 760) this.t = 760; else if (this.t > 1100 && E.weiter()) this.weiter(); if (this.t > 2600) this.weiter(); },
+  weiter() { S.stage = 0; S.loop++; S.friedlich = false; los('gegen'); },
+  male() {
+    const t = this.t; rahmen = SCHWARZ; bildInnen(); rect(0, 0, IW, IH, SCHWARZ);
+    if (t < 760) {
+      for (let i = 0; i < 24; i++) { const a = i * 0.262 + t * 0.005; poly([[160, 70], [160 + Math.cos(a) * 260, 70 + Math.sin(a) * 260], [160 + Math.cos(a + 0.13) * 260, 70 + Math.sin(a + 0.13) * 260]], i & 1 ? BLAU : SCHWARZ); }
+      brotkasten(80, 26 + Math.sin(t * 0.04) * 3, 4, true); for (let i = 0; i < 12; i++) if ((t + i * 13) % 50 < 12) text('*', 70 + (i * 61) % 180, 18 + (i * 37) % 70, WEISS);
+      standbild(oliLook(), (t >> 4) & 1 ? 'sieg' : 'steh', 160, 142, 1, t); rect(0, 144, IW, 56, SCHWARZ);
+      const z = S.friedlich ? ['ELF MEISTER. ZEHN BESIEGT,', 'EINER ÜBERZEUGT.', 'DER GOLDENE BROTKASTEN GEHÖRT OLI.'] : ['ELF MEISTER LIEGEN AM BODEN UND', 'SUCHEN IHRE SCHRAUBEN.', 'DER GOLDENE BROTKASTEN GEHÖRT OLI.']; let n = t >> 1; z.forEach((s, i) => { mitte(s.slice(0, Math.max(0, n)).padEnd(s.length), 152 + i * 13, WEISS); n -= s.length; });
+    } else {   // Leiser Schluss
+      const u = t - 760; verlauf(0, 0, IW, 130, [SCHWARZ, BLAU, LILA]); sterne(80, 100, t); rect(0, 118, IW, 82, SCHWARZ); if (TAG.xmas) schnee(0, 0, IW, 118, t); if (u > 60) { const x = Math.min(1, (u - 60) / 90); standbild({ ...PAPA, haut: x < 1 ? HELLBLAU : HELLROT }, 'ruhe', 172, 120, -1, t); } standbild({ ...KLEIN, muetze: TAG.xmas }, 'ruhe', 140, 120, 1, t); brotkasten(60, 106, 1); 
+      if (u > 180) mitte('"DAS IST DIE ZUKUNFT."', 134, WEISS); if (u > 300) mitte('ER HATTE RECHT.', 150, GELB); if (u > 420) { mitte('READY.', 170, HELLBLAU); if (blink(4)) rect(188, 170, 8, 8, HELLBLAU); } if (u > 600) mitte('FEUER = DURCHGANG ' + (S.loop + 2) + ' (WIRD GEMEINER)', 188, GRAU);
+    } rahmenMalen();
+  },
+};
+
+// ── 11. BASIC ──
+Szenen.basic = {
+  start(frisch) { Ton.stille(); this.t = ''; if (frisch) { rahmen = HELLBLAU; BS.bg = BLAU; BS.farbe = HELLBLAU; BS.leer(); BS.p(''); BS.p('   **** BROTKASTEN 64 BASIC V2 ****'); BS.p(''); BS.p(' 64K RAM SYSTEM  38911 BASIC BYTES FREE'); BS.p(''); BS.p('(HILFE EINTIPPEN GILT ALS SCHWÄCHE)'); BS.p(''); BS.p('READY.'); } this.gemerkt = false; },
+  schritt() {
+    if (E.n('esc')) { if (Basic.abbruch()) return; return los('titel'); }
+    if (E.n('klick') && !E.tipp.length && T > 20 && TOUCH) return los('titel');
+    if (Basic.lauf) { E.tipp.length = 0; Basic.takt(); return; }
+    for (const k of E.tipp.splice(0)) {
+      if (k === 'Enter') { const s = this.t; this.t = ''; BS.neu(); Ton.fxAb('klick'); Basic.eingabe(s); if (szene !== this) return; if (Basic.lauf) break; }
+      else if (k === 'Backspace') { if (this.t) { this.t = this.t.slice(0, -1); if (--BS.x < 0) { BS.x = 39; BS.y--; } BS.z[BS.y][BS.x] = [' ', BS.farbe]; } }
+      else if (k.length === 1 && this.t.length < 78) { const c = gross(k); if (FONT[c] || c === ' ') { this.t += c; BS.ch(c); Ton.fxAb('klick'); } }
+    }
+  },
+  male() { bildInnen(); BS.male(T, !Basic.lauf); rahmenMalen(); },
+};
+
+// ── 12. Vorführmodus: Wenn keiner spielt, spielt der Rechner mit sich selbst ──
+Szenen.demo = {
+  start() { const g = pick(GEGNER.slice(0, 9)); this.k = new Kampf(g, BUEHNEN[g.buehne]); this.k.phase = 'kampf'; this.k.stufe = 0; this.k.punkte = () => {}; this.bot = new Bot(this.k); Ton.stille(); },
+  schritt() { if (E.weiter() || E.n('esc') || E.tipp.length || T > 1500 || (this.k.phase === 'ko' && this.k.t > 120)) return los('titel'); this.k.spielerZug = () => this.bot.zug(); this.k.schritt(); },
+  male() { this.k.male(); if (blink()) mitteS('VORFÜHRMODUS', 20, WEISS); rahmenMalen(); },
+};
+// Ein mittelguter Spieler. Führt vor und misst in den Tests, ob die Gegner fair sind.
+class Bot {
+  constructor(k, o = {}) { this.k = k; this.warte = 0; this.c = {}; this.reaktion = o.reaktion ?? 0.45; }
+  zug() {
+    const { k } = this, p = k.p, e = k.e; if (!p.kannHandeln) return {}; const d = Math.abs(e.x - p.x), zu = e.x > p.x ? 'r' : 'l', weg = zu === 'r' ? 'l' : 'r';
+    if (p.st === 'luft') return p.vy < 1 && d < 40 ? { zug: 'lufttritt' } : {};
+    if (--this.warte > 0) return this.c; this.warte = 7 + irnd(6); this.c = {};
+    const w = k.wurf.find((o) => o.von === e && Math.abs(o.x - p.x) < 60 && (o.x - p.x) * o.vx < 0); const g = w ? w.h : e.st === 'zug' && d < 80 ? e.zug.h : null;
+    if (g && rnd() < this.reaktion) { this.warte = 14; return (this.c = g === 'H' ? { d: 1 } : g === 'L' ? { u: 1 } : { [weg]: 1 }); }
+    if (p.turbo >= 100 && d > 60 && rnd() < 0.4) { p.turbo = 0; return { zug: 'brot' }; }
+    if (d < 42 && rnd() < 0.62) return { zug: pick(['gerade', 'tritt', 'tritt', 'feger', 'trittHoch', 'hockschlag', 'hoch', 'dreh']) };
+    if (d > 36) this.c = rnd() < 0.12 ? { [zu]: 1, u: 1 } : { [zu]: 1 }; else if (rnd() < 0.3) this.c = { [weg]: 1 }; return this.c;
+  }
+}
+
+// ─── Hauptprogramm ───────────────────────────────────────────────────────────
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+function vollbild() { try { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); } catch { /* dann eben nicht */ } }
+
+function touchEinrichten() {
+  const pad = document.getElementById('pad'); if (!pad) return; if (TOUCH) document.body.classList.add('touch');
+  const kreuz = document.getElementById('kreuz'), setz = (k, an) => { if (an && !E.touch[k]) E.neu[k] = 1; E.touch[k] = an; };
+  // Steuerkreuz: acht Richtungen aus der Fingerposition
+  const richte = (e) => { const r = kreuz.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1, w = Math.atan2(y, x) / Math.PI * 180, weit = Math.hypot(x, y) > 0.22; setz('r', weit && Math.abs(w) < 67); setz('l', weit && Math.abs(w) > 113); setz('u', weit && w < -23 && w > -157); setz('d', weit && w > 23 && w < 157); };
+  const frei = () => ['l', 'r', 'u', 'd'].forEach((k) => setz(k, false));
+  kreuz.addEventListener('pointerdown', (e) => { e.preventDefault(); Ton.init(); kreuz.setPointerCapture(e.pointerId); richte(e); }); kreuz.addEventListener('pointermove', (e) => { if (kreuz.hasPointerCapture(e.pointerId)) richte(e); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) kreuz.addEventListener(t, frei);
+  for (const b of pad.querySelectorAll('button')) { const k = b.dataset.k; b.addEventListener('pointerdown', (e) => { e.preventDefault(); Ton.init(); setz(k, true); }); for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => setz(k, false)); }
+  pad.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+function tick() { E.lies(); T++; szene.schritt(); E.ende(); }
+
+function start() {
+  const cv = document.getElementById('schirm'), platzEl = document.getElementById('platz');
+  Schirm.init(cv); E.init(); touchEinrichten();
+  cv.addEventListener('pointerdown', () => { window.focus(); Ton.init(); E.neu.klick = 1; });
+  const passen = () => Schirm.passen(platzEl.clientWidth, platzEl.clientHeight); addEventListener('resize', passen); document.addEventListener('fullscreenchange', passen); if (window.ResizeObserver) new ResizeObserver(passen).observe(platzEl); passen();
+  // Entwickler-Hintertür: index.html#kampf=7 springt direkt zu Gegner 7, #szene=bonus&arg=1 zu einer Szene
+  const h = new URLSearchParams(location.hash.slice(1)); los('aus');
+  if (h.has('kampf')) { S.geschummelt = true; S.stage = clamp(+h.get('kampf') - 1 || 0, 0, GEGNER.length - 1); los('kampf'); } else if (h.has('szene') && Szenen[h.get('szene')]) { S.geschummelt = true; BS.leer(); los(h.get('szene'), h.has('arg') ? +h.get('arg') : undefined); }
+  let letzte = performance.now(), rest = 0;
+  const bild = (jetzt) => {
+    rest += Math.min(200, jetzt - letzte); letzte = jetzt; const dt = 1000 / HZ; let neu = false;
+    while (rest >= dt) { tick(); rest -= dt; neu = true; }
+    if (neu) { szene.male(); Schirm.zeigen(); } Ton.takt(); requestAnimationFrame(bild);
+  };
+  requestAnimationFrame(bild);
+}
+// Für die Tests in Node: alles herausreichen statt starten
+if (globalThis.__BROTFU_TEST) Object.assign(globalThis.__BROTFU_TEST, { S, E, T: () => T, GEGNER, ZUEGE, POSE, Kampf, Bot, Szenen, los, tick, szene: () => szene, fb, Basic, BS, MUSIK, hz, FONT, gross, BUEHNEN, Leben, TAG, LAUFTEXT, TODESMELDUNG, bestenliste: () => bestenliste, PAL, neuesSpiel, OLI });
+else start();
+
+})();
+</script>
+</body>
+</html>

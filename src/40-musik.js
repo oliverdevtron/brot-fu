@@ -1,0 +1,43 @@
+// ─── Musik ───────────────────────────────────────────────────────────────────
+// Eigene Stücke in einem Mini-Trackerformat: NOTE:LÄNGE in Sechzehnteln, "-" ist Pause.
+// lead = Pulsweitenmodulation, zwei = zweite Stimme, arp = Akkord im 50-Hz-Arpeggio (m Moll, M Dur, o vermindert),
+// wurzel = ein Basston pro Takt, daraus entsteht die Bassfigur.
+// Einzige fremde Melodie: „Stille Nacht“ (F. X. Gruber, 1818), längst gemeinfrei.
+const MUSIK = {
+  titel: { bpm: 118, v: 0.5,
+    lead: `A4:6 C5:2 D5:4 E5:4 | G5:6 E5:2 D5:4 C5:4 | D5:6 E5:2 C5:4 A4:4 | G4:4 A4:12 | A5:6 G5:2 E5:4 D5:4 | E5:6 G5:2 A5:4 C6:4 | A5:4 G5:4 E5:4 D5:4 | E5:2 D5:2 C5:2 D5:2 A4:8
+      | E5:2 E5:1 D5:1 C5:4 D5:2 D5:1 C5:1 A4:4 | C5:2 C5:1 A4:1 G4:4 A4:8 | E5:2 E5:1 D5:1 C5:4 D5:2 E5:2 G5:4 | A5:3 G5:1 E5:4 D5:8 | A5:6 G5:2 E5:4 D5:4 | C5:6 D5:2 E5:4 G5:4 | E5:4 D5:4 C5:4 B4:4 | A4:12 -:4`,
+    arp: 'A3m:16 C4M:16 F3M:16 A3m:16 F3M:16 C4M:16 D4m:16 E3M:16 A3m:8 G3M:8 F3M:8 A3m:8 A3m:8 G3M:8 F3M:8 G3M:8 F3M:16 C4M:16 D4m:8 E3M:8 A3m:16',
+    wurzel: 'A1 C2 F1 A1 F1 C2 D2 E2 A1 F1 A1 F1 F1 C2 D2 A1', drum: 'k-h-s-h-k-k-s-hh' },
+  kampf1: { bpm: 138, v: 0.42,
+    lead: `D5:3 F5:1 G5:2 A5:3 G5:1 F5:2 D5:4 | C5:3 D5:3 F5:2 D5:8 | A5:3 C6:1 A5:2 G5:3 F5:1 G5:2 A5:4 | G5:2 F5:2 D5:2 C5:2 D5:8 | F5:2 G5:2 A5:4 C6:3 A5:1 G5:4 | A5:2 G5:2 F5:2 D5:2 F5:4 C5:4 | D5:2 F5:2 G5:2 A5:2 G5:2 F5:2 D5:2 C5:2 | D5:3 C5:1 D5:4 -:8`,
+    arp: 'D4m:16 D4m:8 C4M:8 D4m:16 C4M:8 D4m:8 Bb3M:16 F3M:16 G3m:16 A3m:8 D4m:8', wurzel: 'D2 D2 D2 C2 Bb1 F1 G1 A1', drum: 'k-hhs-h-k-khs-hh' },
+  kampf2: { bpm: 150, v: 0.42,
+    lead: `E5:2 E5:2 G5:2 A5:2 B5:4 A5:4 | G5:2 A5:2 G5:2 E5:2 D5:4 B4:4 | E5:2 E5:2 G5:2 A5:2 B5:2 D6:2 B5:4 | A5:2 G5:2 E5:2 G5:2 E5:8 | D6:3 B5:1 A5:4 B5:3 A5:1 G5:4 | A5:3 G5:1 E5:4 G5:3 E5:1 D5:4 | E5:2 G5:2 A5:2 B5:2 D6:2 B5:2 A5:2 G5:2 | E5:6 D5:2 E5:8`,
+    arp: 'E4m:16 D4M:8 G3M:8 E4m:16 C4M:8 E4m:8 G3M:16 A3m:8 D4M:8 E4m:16 D4M:8 E4m:8', wurzel: 'E1 G1 E1 C2 G1 A1 E1 E1', drum: 'k-h-s-hkk-h-s-hs' },
+  kampf3: { bpm: 144, v: 0.42,
+    lead: `A5:1 -:1 A5:1 -:1 G5:2 E5:2 G5:4 A5:4 | C6:3 B5:1 G5:4 E5:8 | F5:1 -:1 F5:1 -:1 E5:2 C5:2 E5:4 F5:4 | G5:3 F5:1 E5:4 D5:8 | A5:2 B5:2 C6:2 E6:2 D6:4 C6:4 | B5:2 C6:2 B5:2 G5:2 E5:8 | F5:2 G5:2 A5:2 C6:2 B5:4 G#5:4 | A5:6 E5:2 A5:8`,
+    zwei: 'A3:4 E4:4 A4:4 E4:4 C4:4 G4:4 C5:4 G4:4 F3:4 C4:4 F4:4 C4:4 G3:4 D4:4 G4:4 D4:4 A3:4 E4:4 A4:4 E4:4 E4:4 G4:4 B4:4 G4:4 F3:4 C4:4 E4:4 G#4:4 A4:8 -:8',
+    wurzel: 'A1 C2 F1 G1 A1 E2 F1 A1', drum: 'k-hks-h-k-hks-hh' },
+  boss: { bpm: 162, v: 0.42,
+    lead: `C5:2 C5:2 D#5:2 C5:2 F#5:4 F5:4 | D#5:2 C5:2 A#4:2 C5:2 G4:8 | C5:2 C5:2 D#5:2 C5:2 G5:4 F#5:4 | F5:2 D#5:2 D5:2 B4:2 C5:8 | G#5:4 G5:4 F5:4 D#5:4 | D5:2 D#5:2 F5:2 D5:2 B4:8 | C5:1 D#5:1 G5:1 C6:1 B5:1 G5:1 D#5:1 C5:1 C5:1 F5:1 G#5:1 C6:1 B5:1 G#5:1 F5:1 C5:1 | B5:4 G5:4 F5:4 D5:4`,
+    arp: 'C4m:16 C4m:8 G3M:8 C4m:16 G3M:8 C4m:8 G#3M:16 G3M:16 C4m:8 F3m:8 G3M:16', wurzel: 'C2 C2 C2 G1 G#1 G1 C2 G1', drum: 'k-hhs-hkk-hks-ss' },
+  bonus: { bpm: 156, v: 0.42,
+    lead: `C5:2 E5:2 G5:2 E5:2 A5:2 G5:2 E5:4 | D5:2 E5:2 D5:2 C5:2 A4:4 G4:4 | C5:2 E5:2 G5:2 A5:2 C6:4 A5:4 | G5:2 E5:2 D5:2 E5:2 C5:8 | F5:2 A5:2 C6:2 A5:2 G5:2 E5:2 C5:4 | D5:2 F5:2 A5:2 F5:2 G5:8 | C6:2 A5:2 G5:2 E5:2 F5:2 E5:2 D5:2 E5:2 | C5:4 G4:4 C5:8`,
+    arp: 'C4M:16 D4m:8 G3M:8 C4M:16 G3M:8 C4M:8 F3M:8 C4M:8 D4m:8 G3M:8 A3m:8 G3M:8 C4M:16', wurzel: 'C2 D2 C2 G1 F1 G1 A1 C2', drum: 'k-h-s-h-k-h-s-hh' },
+  crack: { bpm: 128, v: 0.5,
+    lead: `-:64 | A4:2 E5:2 D5:2 E5:4 C5:2 D5:4 | B4:2 G4:2 B4:2 D5:6 C5:2 B4:2 | A4:2 E5:2 D5:2 E5:4 G5:2 A5:4 | G5:3 E5:3 D5:2 E5:8 | F5:4 E5:2 D5:4 C5:2 D5:4 | E5:4 D5:2 B4:4 G4:2 B4:4 | C5:2 D5:2 E5:2 A5:4 G5:2 E5:4 | D5:3 E5:3 B4:2 A4:8`,
+    arp: 'A3m:16 G3M:16 F3M:16 E3m:8 G3M:8 A3m:16 G3M:16 F3M:16 E3m:8 G3M:8 F3M:16 G3M:16 A3m:16 G3M:8 A3m:8', wurzel: 'A1 G1 F1 E1 A1 G1 F1 E1 F1 G1 A1 G1', drum: 'k--hs-h-k-khs--h' },
+  geschichte: { bpm: 84, v: 0.45,
+    lead: `A4:8 E5:8 | D5:6 C5:2 A4:8 | F4:8 C5:8 | B4:6 A4:2 G4:8 | A4:8 E5:8 | G5:6 E5:2 D5:8 | F5:4 E5:4 D5:4 B4:4 | A4:16`,
+    arp: 'A3m:32 F3M:32 A3m:16 C4M:16 D4m:8 E3M:8 A3m:16', bass: 'A1:16 A1:16 F1:16 G1:16 A1:16 C2:16 D2:8 E2:8 A1:16' },
+  ende: { bpm: 92, v: 0.5,
+    lead: `F4:4 A4:4 C5:6 D5:2 | C5:6 A4:2 G4:8 | Bb4:4 D5:4 F5:6 G5:2 | E5:6 C5:2 C5:8 | A5:6 G5:2 F5:4 D5:4 | C5:6 D5:2 F5:4 A5:4 | G5:6 F5:2 E5:4 G5:4 | F5:16`,
+    arp: 'F3M:16 C4M:16 Bb3M:16 C4M:16 D4m:16 F3M:16 C4M:16 F3M:16', bass: 'F1:8 F2:8 C2:8 C2:8 Bb1:8 Bb1:8 C2:8 C2:8 D2:8 D2:8 F1:8 A1:8 C2:8 C2:8 F1:16', drum: 'k---h---s---h---' },
+  stillenacht: { bpm: 96, v: 0.55,
+    lead: `G4:3 A4:1 G4:2 E4:6 | G4:3 A4:1 G4:2 E4:6 | D5:4 D5:2 B4:6 | C5:4 C5:2 G4:6 | A4:4 A4:2 C5:3 B4:1 A4:2 | G4:3 A4:1 G4:2 E4:6 | A4:4 A4:2 C5:3 B4:1 A4:2 | G4:3 A4:1 G4:2 E4:6 | D5:4 D5:2 F5:3 D5:1 B4:2 | C5:6 E5:6 | C5:3 G4:1 E4:2 G4:3 F4:1 D4:2 | C4:12`,
+    arp: 'C4M:12 C4M:12 G3M:12 C4M:12 F3M:12 C4M:12 F3M:12 C4M:12 G3M:12 C4M:12 C4M:6 G3M:6 C4M:12', bass: 'C2:12 C2:12 G1:12 C2:12 F1:12 C2:12 F1:12 C2:12 G1:12 C2:12 C2:6 G1:6 C2:12' },
+  sieg: { bpm: 150, v: 0.5, einmal: true, lead: 'D5:1 D5:1 D5:2 G5:4 A5:2 G5:2 A5:2 C6:2 D6:8 -:8', arp: 'G3M:8 C4M:8 D4M:8 -:8', wurzel: 'G1 D2' },
+  verloren: { bpm: 100, v: 0.5, einmal: true, lead: 'A4:3 G4:1 E4:4 F4:3 E4:1 D4:4 C4:4 B3:4 A3:8', arp: 'A3m:8 D4m:8 E3M:8 A3m:8' },
+  joshua: { bpm: 70, v: 0.4, zwei: 'E4:4 G4:4 B4:4 G4:4 D4:4 F#4:4 A4:4 F#4:4 C4:4 E4:4 G4:4 E4:4 B3:4 D#4:4 F#4:4 B4:4', bass: 'E2:16 D2:16 C2:16 B1:16' },
+};

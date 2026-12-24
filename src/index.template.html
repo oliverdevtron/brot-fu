@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>BROT-FU – Die Faust des Brotkastens</title>
+<meta name="description" content="Ein Retro-Kampfspiel im Geist der Heimcomputer von 1985: elf Meister, 16 Techniken, 16 Farben, drei Stimmen. Eine einzige HTML-Datei.">
+<!-- BROT-FU · MIT-Lizenz · © 2026 Oliver Wissmann · Quelltext und Doku: https://github.com/oliverdevtron/brot-fu -->
+<!-- Du liest den Quelltext? Gut. Tipp auf dem Titelbild mal "ASTRA". Oder "MAURER". -->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  #platz { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #schirm { display: block; cursor: default; }
+  #pad { display: none; padding: 6px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); justify-content: space-between; align-items: center; background: #b8a98a; border-top: 3px solid #d8ccb0; }
+  .touch #pad { display: flex; }
+  #kreuz { width: 148px; height: 148px; border-radius: 50%; background: radial-gradient(circle, #813338 0 21%, #3a322a 22% 24%, #4d4338 25%); position: relative; touch-action: none; }
+  #kreuz i { position: absolute; font: 700 20px/1 monospace; color: #d8ccb0; font-style: normal; transform: translate(-50%, -50%); pointer-events: none; }
+  #knoepfe { display: grid; grid-template-columns: repeat(2, 72px); gap: 8px; }
+  #knoepfe button { height: 64px; border: 0; border-radius: 12px; font: 700 13px/1 monospace; color: #fff; background: #553800; box-shadow: 0 4px 0 #2d1e00; touch-action: none; }
+  #knoepfe button:active { transform: translateY(3px); box-shadow: 0 1px 0 #2d1e00; }
+  #knoepfe .rot { background: #813338; box-shadow: 0 4px 0 #451a1d; }
+  #knoepfe .grau { background: #6b6250; box-shadow: 0 4px 0 #453f33; height: 38px; }
+  @media (orientation: landscape) { .touch #pad { position: fixed; inset: auto 0 0 0; background: none; border: 0; opacity: .72; pointer-events: none; } .touch #pad > * { pointer-events: auto; } }
+</style>
+</head>
+<body>
+<div id="platz"><canvas id="schirm" aria-label="BROT-FU, ein Retro-Kampfspiel. Steuerung: Pfeiltasten, X schlägt, C tritt.">Dieses Spiel braucht einen Browser mit Canvas. Oder einen Brotkasten.</canvas></div>
+<div id="pad" aria-label="Touch-Steuerung">
+  <div id="kreuz"><i style="left:50%;top:12%">▲</i><i style="left:50%;top:88%">▼</i><i style="left:12%;top:50%">◀</i><i style="left:88%;top:50%">▶</i></div>
+  <div id="knoepfe"><button class="rot" data-k="P">SCHLAG</button><button class="rot" data-k="K">TRITT</button><button data-k="B">BROT</button><button data-k="start">START</button><button class="grau" data-k="pause">PAUSE</button><button class="grau" data-k="esc">ESC</button></div>
+</div>
+<script>
+/*__SPIEL__*/
+</script>
+</body>
+</html>
