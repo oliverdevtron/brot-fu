@@ -33,5 +33,5 @@ function start() {
   requestAnimationFrame(bild);
 }
 // Für die Tests in Node: alles herausreichen statt starten
-if (globalThis.__BROTFU_TEST) Object.assign(globalThis.__BROTFU_TEST, { S, E, T: () => T, GEGNER, ZUEGE, POSE, Kampf, Bot, Szenen, los, tick, szene: () => szene, fb, Basic, BS, MUSIK, hz, FONT, gross, BUEHNEN, Leben, TAG, LAUFTEXT, TODESMELDUNG, bestenliste: () => bestenliste, PAL, neuesSpiel, OLI });
+if (globalThis.__BROTFU_TEST) Object.assign(globalThis.__BROTFU_TEST, { S, E, T: () => T, GEGNER, ZUEGE, POSE, Kampf, Bot, Szenen, los, tick, szene: () => szene, fb, Basic, BS, MUSIK, hz, FONT, gross, BUEHNEN, Leben, TAG, LAUFTEXT, TODESMELDUNG, bestenliste: () => bestenliste, PAL, neuesSpiel, OLIVER });
 else start();

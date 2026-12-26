@@ -110,7 +110,7 @@ class Kaempfer {
 class Kampf {
   constructor(gegner, buehne, opt = {}) {
     this.def = gegner; this.buehne = buehne; this.t = 0; this.zeit = 0; this.stop = 0; this.wackeln = 0; this.wurf = []; this.fx = []; this.worte = []; this.blase = null;
-    this.p = new Kaempfer(oliLook(), 84, 1); this.p.turbo = opt.turbo || 0;
+    this.p = new Kaempfer(oliverLook(), 84, 1); this.p.turbo = opt.turbo || 0;
     this.e = new Kaempfer({ ...gegner.look }, 236, -1, gegner); this.ki = new KI(this.e, this);
     this.hoehen = { H: 0, M: 0, L: 0 }; this.frieden = 0; this.phase = 'bereit'; this.perfekt = true; this.verlauf = []; this.sieger = null;
     this.stufe = S.loop * 0.35 + S.stage * 0.03;
@@ -224,10 +224,10 @@ class Kampf {
       const w = 124, v = Math.round((f.hp / 100) * w), a = Math.round((f.hpA / 100) * w), c = f.hp > 50 ? GRUEN : f.hp > 25 ? GELB : ROT;
       rect(x - 1, 188, w + 2, 9, DUNKELGRAU); rect(x, 189, w, 7, BRAUN); rect(rechts ? x : x + w - a, 189, a, 7, WEISS); rect(rechts ? x : x + w - v, 189, v, 7, c); rect(rechts ? x : x + w - v, 189, v, 2, c === GRUEN ? HELLGRUEN : c === GELB ? WEISS : HELLROT);
     };
-    text('OLI', 6, 178, WEISS); text(this.def.name, IW - 6 - this.def.name.length * 8, 178, WEISS);
+    text('OLIVER', 6, 178, WEISS); text(this.def.name, IW - 6 - this.def.name.length * 8, 178, WEISS);
     bal(this.p, 6, false); bal(this.e, IW - 130, true);
     text('KO', 152, 188, (this.p.hp < 25 || this.e.hp < 25) && (this.zeit >> 4) & 1 ? GELB : ROT);
-    const voll = this.p.turbo >= 100; box(36, 179, 62, 6, voll ? (this.zeit >> 3) & 1 ? WEISS : GELB : DUNKELGRAU); rect(37, 180, 60 * this.p.turbo / 100, 4, voll ? GELB : ORANGE);
-    if (voll) text('BROT!', 102, 178, (this.zeit >> 3) & 1 ? GELB : ORANGE); 
+    const voll = this.p.turbo >= 100; box(60, 179, 62, 6, voll ? (this.zeit >> 3) & 1 ? WEISS : GELB : DUNKELGRAU); rect(61, 180, 60 * this.p.turbo / 100, 4, voll ? GELB : ORANGE);
+    if (voll) text('BROT!', 126, 178, (this.zeit >> 3) & 1 ? GELB : ORANGE); 
   }
 }

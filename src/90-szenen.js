@@ -77,12 +77,12 @@ Szenen.crack = {
 // ── 4. Vorgeschichte in vier Bildern ──
 const MUTTI = { s: 1.1, haut: HELLROT, haar: 'dutt', haarfarbe: BRAUN, jacke: LILA, aermel: LILA, hose: BLAU, rock: BLAU, schuh: SCHWARZ };
 const PAPA = { s: 1.28, haut: HELLROT, haar: 'kurz', haarfarbe: GRAU, helm: GELB, jacke: BLAU, aermel: HELLBLAU, hose: DUNKELGRAU, schuh: BRAUN, gurt: BRAUN };
-const KLEIN = { ...OLI, s: 0.86, band: undefined, jacke: GELB, aermel: GELB, hose: BLAU, gurt: undefined, kragen: undefined };
-const GROSS = { ...OLI, s: 1.2, haar: 'kurz', brille: true, band: undefined, jacke: DUNKELGRAU, aermel: DUNKELGRAU, lang: true, hose: BLAU, gurt: undefined, kragen: undefined };
+const KLEIN = { ...OLIVER, s: 0.86, band: undefined, jacke: GELB, aermel: GELB, hose: BLAU, gurt: undefined, kragen: undefined };
+const GROSS = { ...OLIVER, s: 1.2, haar: 'kurz', brille: true, band: undefined, jacke: DUNKELGRAU, aermel: DUNKELGRAU, lang: true, hose: BLAU, gurt: undefined, kragen: undefined };
 Szenen.geschichte = {
   start(s = 0) { this.s = s; this.t = 0; Ton.musik('geschichte'); },
   tafeln: [
-    { t: ['1983. OLI IST ELF UND WILL MAURER', 'WERDEN. DANN SIEHT ER EINE MASCHINE,', 'DIE GANZ VON ALLEIN MAUERT.', '', 'IRGENDWAS IN SEINEM KOPF MACHT KLICK.'],
+    { t: ['1983. OLIVER IST ELF UND WILL MAURER', 'WERDEN. DANN SIEHT ER EINE MASCHINE,', 'DIE GANZ VON ALLEIN MAUERT.', '', 'IRGENDWAS IN SEINEM KOPF MACHT KLICK.'],
       m(t) { verlauf(0, 0, IW, 112, [HELLBLAU, TUERKIS, WEISS]); rect(0, 104, IW, 24, ORANGE); const n = Math.min(30, (t / 9) | 0); for (let i = 0; i < n; i++) { const r = (i / 6) | 0; bild(BILD.ziegel, 190 + (i % 6) * 13 + (r & 1) * 5, 98 - r * 7); } const x = 190 + (n % 6) * 13, r = (n / 6) | 0;
         rect(168, 24, 118, 4, GELB); rect(170, 24, 4, 82, GELB); rect(280, 24, 4, 82, GELB); rect(x, 26, 14, 8, GRAU); rect(x + 5, 34, 3, 58 - r * 7, HELLGRAU); if (n < 30) bild(BILD.ziegel, x, 90 - r * 7); rect(x + 3, 28, 2, 2, (t >> 3) & 1 ? ROT : GELB); standbild(PAPA, 'zeigen', 112, 106, 1, t); standbild(KLEIN, t > 200 ? 'sieg' : 'ruhe', 70, 106, 1, t); if (t > 200) schatten('KLICK!', 44, 34, WEISS); } },
     { t: ['MUTTI: "VIEL ZU TEUER! WAS KRIEGT ER', 'DANN ZUM ACHTZEHNTEN? EINEN BMW?"', '', 'PAPA:  "NEIN. DAS IST DIE ZUKUNFT."'],
@@ -90,9 +90,9 @@ Szenen.geschichte = {
         standbild(MUTTI, t < 130 ? 'gerade' : 'ruhe', 84, 106, 1, t); standbild(PAPA, t >= 130 ? 'zeigen' : 'ruhe', 246, 106, -1, t); if (t > 160) standbild(KLEIN, 'sieg', 160, 122, 1, t); } },
     { t: ['43 JAHRE SPÄTER. HEILIGABEND.', 'DAS KIND SCHLÄFT. DAS HAUS IST STILL.', '', 'NUR AUF DEM TISCH, UNTER DEM STAUB,', 'BLINKT EINE ROTE LAMPE.'],
       m(t) { rect(0, 0, IW, 128, SCHWARZ); rect(200, 12, 70, 56, DUNKELGRAU); rect(203, 15, 64, 50, BLAU); schnee(203, 15, 267, 65, t, 24); rect(234, 15, 2, 50, DUNKELGRAU); rect(0, 106, IW, 22, BLAU); baum(292, 116, t); rect(70, 82, 110, 5, BRAUN); rect(76, 87, 4, 24, BRAUN); rect(170, 87, 4, 24, BRAUN); brotkasten(104, 68, 1); rect(140, 71, 2, 1, (t >> 4) & 1 ? ROT : BRAUN); if ((t >> 4) & 1) { px(141, 69, HELLROT); px(143, 72, HELLROT); } standbild(GROSS, t > 150 ? 'zeigen' : 'ruhe', 44, 110, 1, t); if (t > 150) schatten('?', 52, 22, WEISS); } },
-    { t: ['SEINE BAUTEILE HABEN 43 JAHRE LANG', 'HEIMLICH KUNG FU GELERNT.', '', 'ELF MEISTER. EIN GOLDENER BROTKASTEN.', 'UND OLI IST WIEDER ELF.'],
+    { t: ['SEINE BAUTEILE HABEN 43 JAHRE LANG', 'HEIMLICH KUNG FU GELERNT.', '', 'ELF MEISTER. EIN GOLDENER BROTKASTEN.', 'UND OLIVER IST WIEDER ELF.'],
       m(t) { rect(0, 0, IW, 128, SCHWARZ); for (let i = 0; i < 24; i++) { const a = i * 0.262 + t * 0.006; poly([[160, 62], [160 + Math.cos(a) * 260, 62 + Math.sin(a) * 260], [160 + Math.cos(a + 0.13) * 260, 62 + Math.sin(a + 0.13) * 260]], i & 1 ? BLAU : LILA); } rect(0, 112, IW, 16, SCHWARZ); brotkasten(120, 10, 2, true);
-        [0, 1, 3, 5, 6, 10].forEach((g, i) => { const x = i < 3 ? 30 + i * 36 : 218 + (i - 3) * 36, G = GEGNER[g]; if (t > 20 + i * 12) maleFigur(skelett(POSE.steh, { ...G.look, s: 0.9 }, x, 114, i < 3 ? 1 : -1), { ...G.look, s: 0.9 }, t); }); if (t > 100) maleFigur(skelett(POSE[t % 90 < 20 ? 'trittHoch' : 'steh'], OLI, 160, 120, 1), oliLook(), t); } },
+        [0, 1, 3, 5, 6, 10].forEach((g, i) => { const x = i < 3 ? 30 + i * 36 : 218 + (i - 3) * 36, G = GEGNER[g]; if (t > 20 + i * 12) maleFigur(skelett(POSE.steh, { ...G.look, s: 0.9 }, x, 114, i < 3 ? 1 : -1), { ...G.look, s: 0.9 }, t); }); if (t > 100) maleFigur(skelett(POSE[t % 90 < 20 ? 'trittHoch' : 'steh'], OLIVER, 160, 120, 1), oliverLook(), t); } },
   ],
   schritt() { this.t++; const l = this.tafeln[this.s].t.join('').length * 2; if (this.t % 4 === 0 && this.t < l) Ton.fxAb('klick'); if (E.n('esc')) return los('titel'); if (this.t > 12 && E.weiter()) { if (this.t < l) this.t = l; else { this.t = 0; if (++this.s >= 4) los('titel'); } } else if (this.t > l + 230) { this.t = 0; if (++this.s >= 4) los('titel'); } },
   male() { const a = this.tafeln[Math.min(3, this.s)]; rahmen = SCHWARZ; bildInnen(); rect(0, 0, IW, IH, SCHWARZ); cy1 = BY + 128; a.m(this.t); cy1 = BY + IH; rect(0, 128, IW, 2, HELLGRAU); let n = this.t >> 1; a.t.forEach((z, i) => { text(z.slice(0, Math.max(0, n)), 8, 138 + i * 11, WEISS); n -= z.length; }); if (blink(4)) text('↓', 308, 190, GELB); rahmenMalen(); },
@@ -100,7 +100,9 @@ Szenen.geschichte = {
 
 // ── 5. Titelbild ──
 const HI0 = [['AST', 65536], ['OW9', 49152], ['TRS', 32768], ['EDI', 16384], ['FLY', 8192], ['BIT', 1024], ['JSH', 0]];
-let bestenliste = Speicher.lies('best', HI0); S.hi = bestenliste[0][1];
+// Bis 1.0 stand hier eine andere Voreinstellung. Alte Einträge ziehen mit um.
+const KUERZEL = 'OW ', kuerzel = (n) => (n === 'OLI' ? KUERZEL : n);
+let bestenliste = Speicher.lies('best', HI0).map(([n, p]) => [kuerzel(n), p]); S.hi = bestenliste[0][1];
 const GEHEIM = {
   JOSHUA() { Szenen.titel.meld('EIN SELTSAMES SPIEL. GEGEN DEN BORDCOMPUTER GEWINNT, WER GAR NICHT ERST ANFÄNGT.', 420); Ton.musik('joshua'); },
   ASTRA() { Szenen.titel.astra = 300; Szenen.titel.meld('PER ASPERA AD ASTRA. HALLO OLIVER.', 300); Ton.fxAb('stern'); },
@@ -112,7 +114,7 @@ const GEHEIM = {
   42() { Szenen.titel.meld('RICHTIG. WEITER SO.', 160); Ton.fxAb('leben'); },
   BIT() { Szenen.titel.meld(pick(['JA.', 'NEIN.', 'JA JA JA JA!']), 120); Ton.fxAb('beep'); },
   SCHAF() { TAG.nacht = true; Szenen.titel.schaf = T; Szenen.titel.meld('TRÄUMEN BROTKÄSTEN VON ELEKTRISCHEN SCHAFEN?', 300); Ton.fxAb('maeh'); },
-  XMAS() { TAG.xmas = !TAG.xmas; Szenen.titel.meld(TAG.xmas ? 'FROHE WEIHNACHTEN, OLI!' : 'BIS NÄCHSTES JAHR.', 240); Ton.stille(); Ton.musik(TAG.xmas ? 'stillenacht' : 'titel'); },
+  XMAS() { TAG.xmas = !TAG.xmas; Szenen.titel.meld(TAG.xmas ? 'FROHE WEIHNACHTEN, OLIVER!' : 'BIS NÄCHSTES JAHR.', 240); Ton.stille(); Ton.musik(TAG.xmas ? 'stillenacht' : 'titel'); },
 };
 const KONAMI = 'uuddlrlr';
 Szenen.titel = {
@@ -139,7 +141,7 @@ Szenen.titel = {
     if (this.seite === 2) { mitteS('DIE GRÖSSTEN BRÖTCHENVERDIENER', 12, GELB); bestenliste.slice(0, 8).forEach(([n, p], i) => { const y = 34 + i * 15; schatten(`${i + 1}. ${n} ${(n === 'JSH' ? ' SPIELT NICHT MIT' : ' ' + p).padStart(20, '.')}`, 48, y, i ? HELLGRAU : WEISS); }); mitteS('TASTE = ZURÜCK', 182, blink() ? WEISS : GRAU); return rahmenMalen(); }
     logo('BROT-FU', 44, 14 + Math.sin(T * 0.03) * 2, (j) => [WEISS, GELB, GELB, ORANGE, ORANGE, HELLROT, BRAUN, BRAUN][clamp(j >> 2, 0, 7)]);
     mitteS('DIE FAUST DES BROTKASTENS', 54, WEISS);
-    const ph = T % 240, l = oliLook(); standbild(l, ph < 30 ? 'trittHoch' : ph < 120 ? 'steh' : ph < 140 ? 'gerade' : 'steh', 62, 148, 1, T); const g = GEGNER[((T / 240) | 0) % 11]; standbild(g.look, ph > 130 && ph < 150 ? 'getroffen' : 'steh', 258, 148, -1, T);
+    const ph = T % 240, l = oliverLook(); standbild(l, ph < 30 ? 'trittHoch' : ph < 120 ? 'steh' : ph < 140 ? 'gerade' : 'steh', 62, 148, 1, T); const g = GEGNER[((T / 240) | 0) % 11]; standbild(g.look, ph > 130 && ph < 150 ? 'getroffen' : 'steh', 258, 148, -1, T);
     if (T - this.auto < 420) this.feuerwehr((T - this.auto) * 1.1 - 60);
     this.punkteMenue.forEach((s, i) => { const an = i === this.w; if (an) bild(BILD.brot, 92, 74 + i * 13); schatten(s, 110, 74 + i * 13, an ? WEISS : GRAU); });
     if (TAG.xmas) schnee(0, 0, IW, 150, T);
@@ -165,7 +167,7 @@ Szenen.gegen = {
     const g = this.g; rahmen = SCHWARZ; bildInnen(); rect(0, 0, IW, IH, SCHWARZ);
     for (let i = 0; i < 14; i++) poly([[i * 48 - (T % 48) - 60, 24], [i * 48 - (T % 48) - 36, 24], [i * 48 - (T % 48) - 76, 118], [i * 48 - (T % 48) - 100, 118]], BLAU);
     rect(0, 24, IW, 2, GELB); rect(0, 118, IW, 2, GELB); mitte(`MEISTER ${S.stage + 1} VON ${GEGNER.length}` + (S.loop ? ` · DURCHGANG ${S.loop + 1}` : ''), 8, HELLGRAU);
-    const e = Math.max(0, 40 - T) * 6, lk = { ...g.look, s: (g.look.s || 1) * 1.25 }, lo = { ...oliLook(), s: 1.3 }; standbild(lo, 'steh', 50 - e, 114, 1, T); const f = { uhr: T, cur: POSE.steh, st: 'frei', look: lk, dir: -1, sk: null, trifftGerade: false, zug: null };
+    const e = Math.max(0, 40 - T) * 6, lk = { ...g.look, s: (g.look.s || 1) * 1.25 }, lo = { ...oliverLook(), s: 1.3 }; standbild(lo, 'steh', 50 - e, 114, 1, T); const f = { uhr: T, cur: POSE.steh, st: 'frei', look: lk, dir: -1, sk: null, trifftGerade: false, zug: null };
     maleFigur(skelett(POSE.steh, lk, 270 + e, 114, -1), lk, T, '', g.waffe ? (q, v, h) => g.waffe.male(f, q, v, h) : undefined);
     schatten(g.name, 160 - g.name.length * 4, 34, WEISS); const ti = umbruch(g.titel, 17); ti.forEach((z, i) => mitteS(z, 46 + i * 9, GELB)); if (T > 40) logo('VS', 128, 70, (j) => REGENBOGEN[(j >> 2) % 10], { schraeg: 0.1 });
     g.daten.forEach((z, i) => { if (T > 30 + i * 12) text(z, 10, 126 + i * 10, TUERKIS); });
@@ -174,7 +176,7 @@ Szenen.gegen = {
 };
 
 // ── 7. Kampf ──
-const TODESMELDUNG = ['?ILLEGAL KICK ERROR IN 10', '?OUT OF BROT ERROR', '?REDO FROM START', '?FORMULA TOO KOMPLEX ERROR', '?NASE NOT FOUND ERROR', '?OLI NOT PRESENT ERROR', '?RETURN WITHOUT DECKUNG ERROR'];
+const TODESMELDUNG = ['?ILLEGAL KICK ERROR IN 10', '?OUT OF BROT ERROR', '?REDO FROM START', '?FORMULA TOO KOMPLEX ERROR', '?NASE NOT FOUND ERROR', '?OLIVER NOT PRESENT ERROR', '?RETURN WITHOUT DECKUNG ERROR'];
 Szenen.kampf = {
   start() { const g = GEGNER[S.stage]; this.k = new Kampf(g, BUEHNEN[g.buehne], { turbo: S.turbo || 0 }); this.g = g; this.pause = false; this.abr = null; rahmen = SCHWARZ; Ton.musik(g.musik); this.k.t = 0; this.friede = 0; },
   fokusWeg() { if (this.k.phase === 'kampf') { this.pause = true; Ton.stille(); } },
@@ -203,7 +205,7 @@ Szenen.kampf = {
     if (k.phase === 'bereit') mitteS(k.t < 40 ? 'READY.' : 'RUN', 84, WEISS, 3);
     if (this.abr && k.t > 74) { rect(76, 46, 168, 32 + this.abr.length * 12, SCHWARZ); box(76, 46, 168, 32 + this.abr.length * 12, GELB); mitte(this.g.ende.length < 20 ? this.g.ende : 'GEWONNEN!', 52, HELLROT); this.abr.slice(0, this.zeig).forEach(([n, p], i) => { text(n, 86, 68 + i * 12, WEISS); text(String(p).padStart(5), 194, 68 + i * 12, GELB); }); if (k.perfekt && this.zeig > 3) mitteS('38911 KNOCHEN HEIL', 131, blink(3) ? GELB : WEISS); }
     if (k.phase === 'ko' && k.sieger === k.e && k.t > 74) { mitteS(this.fehler, 50, WEISS); mitteS('READY.', 62, WEISS); }
-    if (this.friede) { const t = this.friede; rect(20, 24, 280, 62, SCHWARZ); box(20, 24, 280, 62, HELLBLAU); const z = ['EIN SELTSAMES SPIEL, OLI.', 'DER EINZIGE GEWINNENDE ZUG', 'IST, NICHT ZUZUSCHLAGEN.', t > 400 ? 'WIE WÄRE ES MIT EINER PARTIE SCHACH?' : '']; let n = (t - 40) >> 1; z.forEach((s, i) => { const q = s.slice(0, Math.max(0, i === 3 ? (t - 400) >> 1 : n)); text(q, i === 3 ? 28 : 60, 31 + i * 13, i === 3 ? GELB : HELLBLAU); if (i < 3) n -= s.length; }); }
+    if (this.friede) { const t = this.friede; rect(20, 24, 280, 62, SCHWARZ); box(20, 24, 280, 62, HELLBLAU); const z = ['EIN SELTSAMES SPIEL, OLIVER.', 'DER EINZIGE GEWINNENDE ZUG', 'IST, NICHT ZUZUSCHLAGEN.', t > 400 ? 'WIE WÄRE ES MIT EINER PARTIE SCHACH?' : '']; let n = (t - 40) >> 1; z.forEach((s, i) => { const q = s.slice(0, Math.max(0, i === 3 ? (t - 400) >> 1 : n)); text(q, i === 3 ? 28 : 60, 31 + i * 13, i === 3 ? GELB : HELLBLAU); if (i < 3) n -= s.length; }); }
     if (this.pause) { for (let y = 0; y < IH; y++) for (let x = y & 1; x < IW; x += 2) px(x, y, SCHWARZ); rect(48, 66, 224, 50, SCHWARZ); box(48, 66, 224, 50, WEISS); mitte('PRESS PLAY ON TAPE', 74, WEISS); mitte('P = WEITER   ESC = TITEL', 90, HELLBLAU); mitte('7 TON 8 PSST 9 RÖHRE 0 VOLL', 103, GRAU); }
     rahmenMalen();
   },
@@ -216,7 +218,7 @@ Szenen.bonus = {
     { t: 'BONUS: DIE MAUERMASCHINE', u: 'DU WOLLTEST DOCH MAURER WERDEN!', b: 'hof', n: 36 },
     { t: 'BONUS: DRUCKERWARTESCHLANGE', u: 'STOPPT DEN NADELDRUCKER!', b: 'rack', n: 44 },
   ],
-  start(i) { this.i = i; this.a = this.arten[i]; this.p = new Kaempfer(i === 1 ? { ...oliLook(), helm: GELB, muetze: false } : oliLook(), 160, 1); this.d = []; this.nr = 0; this.next = 0; this.ok = 0; this.fx = []; this.worte = []; this.aus = 0; this.puffer = null; this.verlauf = []; this.zeit = 0; Ton.stille(); Ton.musik('bonus'); this.e = { x: 319 }; this.phase = 'kampf'; },
+  start(i) { this.i = i; this.a = this.arten[i]; this.p = new Kaempfer(i === 1 ? { ...oliverLook(), helm: GELB, muetze: false } : oliverLook(), 160, 1); this.d = []; this.nr = 0; this.next = 0; this.ok = 0; this.fx = []; this.worte = []; this.aus = 0; this.puffer = null; this.verlauf = []; this.zeit = 0; Ton.stille(); Ton.musik('bonus'); this.e = { x: 319 }; this.phase = 'kampf'; },
   staub() {}, gegenueber() { return this.e; }, wort: Kampf.prototype.wort, funken: Kampf.prototype.funken, punkte: Kampf.prototype.punkte, wirf() {},
   schritt() {
     for (const f of this.fx) { f.x += f.vx; f.y += f.vy; f.vy += f.g; f.t--; } this.fx = this.fx.filter((f) => f.t > 0); for (const w of this.worte) { w.y -= 0.5; w.t--; } this.worte = this.worte.filter((w) => w.t > 0);
@@ -245,18 +247,18 @@ Szenen.bonus = {
 
 // ── 9. Vorbei? In BASIC gibt es dafür einen Befehl. ──
 Szenen.vorbei = {
-  start() { rahmen = HELLBLAU; BS.bg = BLAU; BS.farbe = HELLBLAU; BS.leer(); this.n = 9; ['', 'BREAK IN ' + (S.stage + 1) * 10, '', 'OLI LIEGT AM BODEN. DER GEGNER HEISST:', GEGNER[S.stage].name, '', 'PUNKTE: ' + S.score, '', 'READY.'].forEach((z) => BS.p(z)); Ton.fxAb('fehler'); },
+  start() { rahmen = HELLBLAU; BS.bg = BLAU; BS.farbe = HELLBLAU; BS.leer(); this.n = 9; ['', 'BREAK IN ' + (S.stage + 1) * 10, '', 'OLIVER LIEGT AM BODEN.', 'DER GEGNER HEISST:', GEGNER[S.stage].name, '', 'PUNKTE: ' + S.score, '', 'READY.'].forEach((z) => BS.p(z)); Ton.fxAb('fehler'); },
   schritt() { if (T % 60 === 59) { this.n--; Ton.fxAb('zahl'); } if (T > 25 && E.weiter()) { this.merke(); S.score = 0; S.nextLife = 0; S.lives = 3; Ton.fxAb('leben'); return los('gegen'); } if (this.n < 0 || E.n('esc')) { const s = S.score; if (platz(s)) los('eintrag'); else los('titel'); } },
-  merke() { if (platz(S.score)) { bestenliste.push(['OLI', S.score]); sortiere(); } },
-  male() { bildInnen(); BS.male(T, false); text('CONT?', 0, 80, WEISS); text(String(Math.max(0, this.n)), 56, 80, GELB); if (blink(4)) rect(72, 80, 8, 8, HELLBLAU); text('FEUER = WEITERMACHEN (PUNKTE WEG)', 0, 104, HELLBLAU); text('ESC   = AUFGEBEN', 0, 114, HELLBLAU); text('IM ECHTEN LEBEN MUSSTE MAN JETZT', 0, 140, HELLBLAU); text('NEU LADEN. SEI DANKBAR.', 0, 150, HELLBLAU); rahmenMalen(); },
+  merke() { if (platz(S.score)) { bestenliste.push([KUERZEL, S.score]); sortiere(); } },
+  male() { bildInnen(); BS.male(T, false); text('CONT?', 0, 88, WEISS); text(String(Math.max(0, this.n)), 56, 88, GELB); if (blink(4)) rect(72, 88, 8, 8, HELLBLAU); text('FEUER = WEITERMACHEN (PUNKTE WEG)', 0, 112, HELLBLAU); text('ESC   = AUFGEBEN', 0, 122, HELLBLAU); text('IM ECHTEN LEBEN MUSSTE MAN JETZT', 0, 148, HELLBLAU); text('NEU LADEN. SEI DANKBAR.', 0, 158, HELLBLAU); rahmenMalen(); },
 };
 const platz = (s) => !S.geschummelt && s > 0 && (bestenliste.length < 8 || s > bestenliste[7][1]);
 function sortiere() { bestenliste.sort((a, b) => b[1] - a[1]); bestenliste = bestenliste.slice(0, 8); Speicher.schreib('best', bestenliste); S.hi = Math.max(S.hi, bestenliste[0][1]); }
-const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ0123456789.♥';
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ0123456789.♥ ';
 Szenen.eintrag = {
-  start() { this.n = [...Speicher.lies('name', 'OLI')]; this.i = 0; Ton.musik('titel'); },
+  start() { this.n = [...kuerzel(Speicher.lies('name', KUERZEL))]; this.i = 0; Ton.musik('titel'); },
   schritt() {
-    for (const k of E.tipp) if (k.length === 1 && ABC.includes(gross(k)) && this.i < 3) { this.n[this.i] = gross(k); this.i = Math.min(3, this.i + 1); E.neu = {}; Ton.fxAb('klick'); }
+    for (const k of E.tipp) if (k.length === 1 && k !== ' ' && ABC.includes(gross(k)) && this.i < 3) { this.n[this.i] = gross(k); this.i = Math.min(3, this.i + 1); E.neu = {}; Ton.fxAb('klick'); }
     const d = E.n('u') ? 1 : E.n('d') ? -1 : 0; if (d && this.i < 3) { this.n[this.i] = ABC[(ABC.indexOf(this.n[this.i]) + d + ABC.length) % ABC.length]; Ton.fxAb('zahl'); } if (E.n('l')) this.i = Math.max(0, this.i - 1); if (E.n('r')) this.i = Math.min(3, this.i + 1);
     if (T > 15 && E.weiter()) { if (this.i < 2 && !E.n('start')) { this.i++; return; } const n = this.n.join(''); Speicher.schreib('name', n); bestenliste.push([n, S.score]); sortiere(); los('titel'); szene.seite = 2; szene.w = 2; }
   },
@@ -273,8 +275,8 @@ Szenen.ende = {
     if (t < 760) {
       for (let i = 0; i < 24; i++) { const a = i * 0.262 + t * 0.005; poly([[160, 70], [160 + Math.cos(a) * 260, 70 + Math.sin(a) * 260], [160 + Math.cos(a + 0.13) * 260, 70 + Math.sin(a + 0.13) * 260]], i & 1 ? BLAU : SCHWARZ); }
       brotkasten(80, 26 + Math.sin(t * 0.04) * 3, 4, true); for (let i = 0; i < 12; i++) if ((t + i * 13) % 50 < 12) text('*', 70 + (i * 61) % 180, 18 + (i * 37) % 70, WEISS);
-      standbild(oliLook(), (t >> 4) & 1 ? 'sieg' : 'steh', 160, 142, 1, t); rect(0, 144, IW, 56, SCHWARZ);
-      const z = S.friedlich ? ['ELF MEISTER. ZEHN BESIEGT,', 'EINER ÜBERZEUGT.', 'DER GOLDENE BROTKASTEN GEHÖRT OLI.'] : ['ELF MEISTER LIEGEN AM BODEN UND', 'SUCHEN IHRE SCHRAUBEN.', 'DER GOLDENE BROTKASTEN GEHÖRT OLI.']; let n = t >> 1; z.forEach((s, i) => { mitte(s.slice(0, Math.max(0, n)).padEnd(s.length), 152 + i * 13, WEISS); n -= s.length; });
+      standbild(oliverLook(), (t >> 4) & 1 ? 'sieg' : 'steh', 160, 142, 1, t); rect(0, 144, IW, 56, SCHWARZ);
+      const z = S.friedlich ? ['ELF MEISTER. ZEHN BESIEGT,', 'EINER ÜBERZEUGT.', 'DER GOLDENE BROTKASTEN GEHÖRT OLIVER.'] : ['ELF MEISTER LIEGEN AM BODEN UND', 'SUCHEN IHRE SCHRAUBEN.', 'DER GOLDENE BROTKASTEN GEHÖRT OLIVER.']; let n = t >> 1; z.forEach((s, i) => { mitte(s.slice(0, Math.max(0, n)).padEnd(s.length), 152 + i * 13, WEISS); n -= s.length; });
     } else {   // Leiser Schluss
       const u = t - 760; verlauf(0, 0, IW, 130, [SCHWARZ, BLAU, LILA]); sterne(80, 100, t); rect(0, 118, IW, 82, SCHWARZ); if (TAG.xmas) schnee(0, 0, IW, 118, t); if (u > 60) { const x = Math.min(1, (u - 60) / 90); standbild({ ...PAPA, haut: x < 1 ? HELLBLAU : HELLROT }, 'ruhe', 172, 120, -1, t); } standbild({ ...KLEIN, muetze: TAG.xmas }, 'ruhe', 140, 120, 1, t); brotkasten(60, 106, 1); 
       if (u > 180) mitte('"DAS IST DIE ZUKUNFT."', 134, WEISS); if (u > 300) mitte('ER HATTE RECHT.', 150, GELB); if (u > 420) { mitte('READY.', 170, HELLBLAU); if (blink(4)) rect(188, 170, 8, 8, HELLBLAU); } if (u > 600) mitte('FEUER = DURCHGANG ' + (S.loop + 2) + ' (WIRD GEMEINER)', 188, GRAU);

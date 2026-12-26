@@ -41,7 +41,7 @@
 
 - **Das friedliche Ende:** Gegen OW-9000 nicht ein einziges Mal zuschlagen, etwa 20 Sekunden lang nur ausweichen. Er wird nachdenklich.
 - **Extraleben bei 64738 Punkten.** Die Zahl kennt, wer oft neu gestartet hat.
-- **Neun Sekunden nichts tun:** Oli macht Brotzeit.
+- **Neun Sekunden nichts tun:** Oliver macht Brotzeit.
 - **Letzte Bühne:** Im Hintergrund läuft das echte Spiel des Lebens, mit Gleitern. Treffer säen R-Pentominos.
 - **Zweite Bonusrunde:** Jeder getroffene Ziegel landet in der Mauer.
 - **Laufschrift im Cracktro:** Zu Ende lesen lohnt sich.
@@ -51,7 +51,7 @@
 | Wann | Was |
 |:--|:--|
 | 24. bis 26. Dezember | Weihnachtsmütze, Baum, Schnee, „Stille Nacht“ auf drei Stimmen |
-| 25. Mai | Oli trägt ein Handtuch |
+| 25. Mai | Oliver trägt ein Handtuch |
 | 0 bis 5 Uhr | Ein Schaf kreuzt den Tempel |
 
 ## Im Quelltext

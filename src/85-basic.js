@@ -77,7 +77,7 @@ const Basic = {
       case 'ASTRA': Ton.fxAb('stern'); return ['PER ASPERA AD ASTRA.', 'ODER HIER: PER KICK INS GENICK.'];
       case 'TARS': return 'HUMOR: 75%. SELBSTZERSTÖRUNG IN 10... SPASS.';
       case 'BIT': return pick(['JA.', 'NEIN.']);
-      case 'HALLO': case 'HELLO': return 'HALLO OLI. DU HAST LANGE GEBRAUCHT.';
+      case 'HALLO': case 'HELLO': return 'HALLO OLIVER. DU HAST LANGE GEBRAUCHT.';
       case 'KUNG FU': case 'BROT-FU': case 'BROTFU': return 'ICH KENNE KUNG FU. - ZEIG ES MIR. (RUN)';
       case 'FRAU HOLLE': TAG.xmas = !TAG.xmas; return TAG.xmas ? 'ES SCHNEIT.' : 'ES TAUT.';
       case 'SUDO': return 'DIESER VORFALL WIRD GEMELDET. AN MUTTI.';
@@ -117,7 +117,7 @@ const Basic = {
     }
   },
   lade(n) {
-    if (n === '$') { Ton.fxAb('laufwerk'); this.prog.clear(); ['0 "BROT-FU DISK    " 83 2A', '5    "OLI.WILL.MAURER"  DEL', '64   "BROT-FU"          PRG', '11   "ELF MEISTER"      PRG', '35   "VOKABELTRAINER"   PRG', '42   "DIE ANTWORT"      USR', '3    "DIE FRAGE"        DEL', '12   "GEHEIM! NICHT LESEN" SEQ', '492 BLOCKS FREE.'].forEach((z) => BS.p(z)); BS.p('READY.'); return; }
+    if (n === '$') { Ton.fxAb('laufwerk'); this.prog.clear(); ['0 "BROT-FU DISK    " 83 2A', '5    "OLIVER.MAUERT"    DEL', '64   "BROT-FU"          PRG', '11   "ELF MEISTER"      PRG', '35   "VOKABELTRAINER"   PRG', '42   "DIE ANTWORT"      USR', '3    "DIE FRAGE"        DEL', '12   "GEHEIM! NICHT LESEN" SEQ', '492 BLOCKS FREE.'].forEach((z) => BS.p(z)); BS.p('READY.'); return; }
     if (n === undefined) { BS.p('PRESS PLAY ON TAPE'); BS.p('?DEVICE NOT PRESENT  ERROR'); BS.p('(ER LIEGT AUF DEM DACHBODEN.)'); BS.p('READY.'); return; }
     if (n === '*' || /^BROT/.test(n)) { los('lade'); return; }
     if (/ELITE/.test(n)) { BS.p('SEARCHING FOR ELITE'); BS.p('ANDOCKEN BITTE NEBENAN IN DER SPIELHALLE.'); BS.p('READY.'); return; }

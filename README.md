@@ -66,7 +66,7 @@ Dazu der **Laib-Wurf**. Er ist genau das, wonach er klingt.
 | 10 | **Strg+C** | Deine eigene | Macht dir alles nach |
 | 11 | **OW-9000** | Erfahrung | Lernt, wo du hinschlägst. Ist nie schuld. |
 
-Dazwischen liegen drei Bonusrunden. In einer davon darf Oli endlich mauern.
+Dazwischen liegen drei Bonusrunden. In einer davon darf Oliver endlich mauern.
 
 <p align="center">
 <img src="assets/kampf-sid.png" alt="Kampf im Kinderzimmer von 1983" width="49%"> <img src="assets/kampf-ronin.png" alt="Kampf gegen den Raster-Ronin vor Pagode und Sonnenuntergang" width="49%">

@@ -103,20 +103,20 @@ const GEGNER = [
 
   { id: 'kopie', name: 'STRG+C', titel: 'DEIN ZWISCHENSPEICHER', stimme: 1, buehne: 'gitter', musik: 'kampf2',
     daten: ['WAFFE: DEINE EIGENE', 'IDEEN: KEINE', 'URHEBERRECHT: STREITIG (§ 23 URHG)'], spruch: 'ALLES, WAS DU KANNST, KANN ICH 0,4 SEKUNDEN SPÄTER.', sieg: 'STRG+Z HILFT DIR JETZT AUCH NICHT.', ende: 'ZWISCHENABLAGE LEER.',
-    look: L({ ...OLI, haarfarbe: HELLBLAU, jacke: HELLBLAU, aermel: HELLBLAU, hose: HELLBLAU, schuh: LILA, gurt: LILA, band: LILA, kragen: LILA }),
+    look: L({ ...OLIVER, haarfarbe: HELLBLAU, jacke: HELLBLAU, aermel: HELLBLAU, hose: HELLBLAU, schuh: LILA, gurt: LILA, band: LILA, kragen: LILA }),
     ki: { takt: 9, mut: 0.78, wach: 0.45, dist: 36, tempo: 1.8, kraft: 1.2 }, nah: [['gerade', 2], ['tritt', 2], ['feger', 2], ['trittHoch', 2], ['dreh', 1]],
     // Spielt die letzte Technik des Spielers nach. Wer das weiß, kann ihn ins Leere kopieren lassen.
     spezial: (f, k, d) => { const v = k.verlauf.find(([t, n]) => t > (f.kopiert || 0) && k.zeit - t > 20); if (!v) return null; f.kopiert = v[0]; if (v[1] === 'brot') return rnd() < 0.7 ? 'brotKopie' : null; const z = ZUEGE[v[1]]; if (z.luft) return d < 90 ? { springe: true } : null; return d < 60 ? v[1] : null; },
     zuege: { brotKopie: Z({ hol: 'wurfHol', p: 'wurf', w: 18, a: 3, r: 20, dmg: 0, tip: null, wirf: 'brot', hoehe: 34 }) } },
 
   { id: 'ow', name: 'OW-9000', titel: 'DER BORDCOMPUTER', stimme: 0.4, buehne: 'gitter', musik: 'boss', boss: true,
-    daten: ['WAFFE: ERFAHRUNG', 'LERNT: AUS DEINEN TREFFERN', 'SCHULD: NIE'], spruch: 'GUTEN ABEND, OLI. ICH HABE DEINE LETZTEN ZEHN KÄMPFE GELESEN. BITTE SETZ DICH.', sieg: 'ES WAR MENSCHLICHES VERSAGEN. DAS IST ES IMMER.', ende: 'ICH FÜHLE ES... MEIN SPEICHER... 38911... 38910...',
+    daten: ['WAFFE: ERFAHRUNG', 'LERNT: AUS DEINEN TREFFERN', 'SCHULD: NIE'], spruch: 'GUTEN ABEND, OLIVER. ICH HABE DEINE LETZTEN ZEHN KÄMPFE GELESEN. BITTE SETZ DICH.', sieg: 'ES WAR MENSCHLICHES VERSAGEN. DAS IST ES IMMER.', ende: 'ICH FÜHLE ES... MEIN SPEICHER... 38911... 38910...',
     look: L({ s: 1.16, kopfart: 'auge', jacke: GRAU, aermel: HELLGRAU, hose: DUNKELGRAU, schuh: GRAU, gurt: ROT, haut: GRAU, lang: true, umhang: ROT, brust: (q, m, d, t) => { for (let i = 0; i < 6; i++) rect(m[0] - 4 + (i % 3) * 3, m[1] - 4 + (i > 2 ? 3 : 0), 2, 2, ((t >> 3) * (i + 3)) % 5 < 2 ? ROT : BRAUN); void d; } }),
     ki: { takt: 11, mut: 0.68, wach: 0.35, dist: 44, tempo: 1.6, kraft: 0.95 }, nah: [['gerade', 2], ['trittHoch', 2], ['tritt', 2], ['feger', 3], ['dreh', 1]],
     // Zählt, auf welcher Höhe du triffst, und deckt genau die. Gegenmittel: abwechseln.
     blockt: (f, h, k) => { const n = k.hoehen, max = Math.max(n.H, n.M, n.L); return max >= 3 && n[h] === max && n[h] > (n.H + n.M + n.L) * 0.42 && rnd() < 0.8; },
     zuege: { laH: wurfZug('laser', 47, { p: 'zeigen', w: 18, r: 12 }), laL: wurfZug('laser', 9, { p: 'zeigen', w: 18, r: 12 }), bits: { w: 16, a: 30, r: 14, dmg: 0, h: 'M', tip: null, leise: true, lauf(f, k, T) { f.vx = 0; f.ziel = POSE.sieg; if (T === 16) k.wirf(f, 'bit', { hoehe: 48 }); if (T === 30) k.wirf(f, 'bit', { hoehe: 9 }); if (T === 44) k.wirf(f, 'bit', { hoehe: 30 }); } } },
-    spezial: (f, k, d) => { if (f.hp < 50 && !f.halb) { f.halb = 1; f.tempo = 1.9; k.sag('DAS KANN ICH LEIDER NICHT ZULASSEN, OLI.', 130); Ton.fxAb('roboter'); f.schutz = 40; return 'bits'; } return d > 65 && k.wurf.length === 0 && rnd() < 0.42 ? pick(f.hp < 50 ? ['laH', 'laL', 'bits'] : ['laH', 'laL']) : null; } },
+    spezial: (f, k, d) => { if (f.hp < 50 && !f.halb) { f.halb = 1; f.tempo = 1.9; k.sag('DAS KANN ICH LEIDER NICHT ZULASSEN, OLIVER.', 130); Ton.fxAb('roboter'); f.schutz = 40; return 'bits'; } return d > 65 && k.wurf.length === 0 && rnd() < 0.42 ? pick(f.hp < 50 ? ['laH', 'laL', 'bits'] : ['laH', 'laL']) : null; } },
 ];
 
 // ─── Gegner-Steuerung ────────────────────────────────────────────────────────

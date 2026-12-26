@@ -120,9 +120,9 @@ function maleFigur(q, L, t = 0, zustand = '', waffe) {
 }
 
 // ── Aussehen des Helden ──
-const OLI = { s: 1.06, haut: HELLROT, haar: 'wuschel', haarfarbe: BRAUN, jacke: WEISS, aermel: WEISS, hose: WEISS, schuh: BLAU, gurt: ORANGE, kragen: HELLGRAU, band: ROT };
-function oliLook() {
-  const L = { ...OLI };
+const OLIVER = { s: 1.06, haut: HELLROT, haar: 'wuschel', haarfarbe: BRAUN, jacke: WEISS, aermel: WEISS, hose: WEISS, schuh: BLAU, gurt: ORANGE, kragen: HELLGRAU, band: ROT };
+function oliverLook() {
+  const L = { ...OLIVER };
   if (S.kostuem === 'tron') Object.assign(L, { jacke: SCHWARZ, aermel: BLAU, hose: SCHWARZ, schuh: TUERKIS, gurt: TUERKIS, band: TUERKIS, kontur: TUERKIS, kragen: TUERKIS, haut: HELLGRAU, handschuh: TUERKIS, lang: true });
   if (S.kostuem === 'maurer') Object.assign(L, { jacke: BLAU, hose: BLAU, aermel: HELLGRAU, schuh: BRAUN, gurt: BRAUN, helm: GELB, band: undefined, kragen: HELLBLAU });
   if (TAG.xmas && S.kostuem !== 'maurer') { L.muetze = true; L.band = undefined; }
